@@ -361,6 +361,8 @@ export type BankLink = {
 	/** Dia em que a linha de base foi tirada e quantos lançamentos do banco ficaram nela (fora da importação). */
 	baseline_date: string | null;
 	baseline: number;
+	/** O Pluggy avisou (webhook) que há lançamentos novos ainda não importados. */
+	has_news: boolean;
 };
 
 /** Saldo no banco × no Whallet (no cartão: limite usado × faturas em aberto). */
@@ -396,6 +398,8 @@ export type BankAccount = {
 export type BankStatus = {
 	configured: boolean;
 	auto_sync: boolean;
+	/** Último aviso do Pluggy e contas com novidades (ausente sem credenciais). */
+	webhook?: { last_event: string | null; last_event_at: string | null; pending: string[] };
 	message: string | null;
 	items: BankItem[];
 	accounts: BankAccount[];

@@ -8,10 +8,12 @@ import {
 	createTransfer,
 	getAccount,
 	getCard,
+	getSetting,
 	invoices,
 	payInvoice,
 	queryTx,
 	type Ref,
+	setSetting,
 	type TxRow,
 } from "./ledger.ts";
 import { autoSyncEnabled, type Pluggy, type PluggyAccount, type PluggyTransaction, requirePluggy } from "./pluggy.ts";
@@ -62,6 +64,8 @@ function linkView(db: Db, l: BankLink) {
 		last_synced_at: l.last_synced_at,
 		baseline_date: l.baseline_date,
 		baseline: baselineCount(db, l.pluggy_account_id),
+		/** O Pluggy avisou (webhook) que há lançamentos novos ainda não importados. */
+		has_news: webhookState(db).pending.includes(l.pluggy_account_id),
 	};
 }
 
@@ -186,6 +190,7 @@ export async function bankStatus(db: Db, pluggy: Pluggy | null) {
 	return {
 		configured: true,
 		auto_sync: autoSyncEnabled(),
+		webhook: webhookState(db),
 		message: pluggy.itemIds.length
 			? null
 			: "Nenhum item informado: defina PLUGGY_ITEM_IDS (ids separados por vírgula).",
@@ -969,6 +974,11 @@ export async function syncBank(
 		if (!dryRun) {
 			const mark = db.prepare("UPDATE bank_links SET last_synced_at = ? WHERE pluggy_account_id = ?");
 			for (const link of wanted) mark.run(new Date().toISOString(), link.pluggy_account_id);
+			const state = webhookState(db);
+			const done = new Set(wanted.map((l) => l.pluggy_account_id));
+			if (state.pending.some((id) => done.has(id))) {
+				setSetting(db, WEBHOOK_KEY, { ...state, pending: state.pending.filter((id) => !done.has(id)) });
+			}
 		}
 		db.exec(dryRun ? "ROLLBACK" : "COMMIT");
 		const totals = Object.fromEntries(
@@ -983,3 +993,50 @@ export async function syncBank(
 
 export const linkedCount = (db: Db): number =>
 	(db.prepare("SELECT COUNT(*) AS n FROM bank_links").get() as { n: number }).n;
+
+let syncQueue: Promise<unknown> = Promise.resolve();
+
+/** Importações de fundo (timer e webhook), uma de cada vez. */
+export function queueSync(db: Db, pluggy: Pluggy, pluggyAccount?: string) {
+	const run = syncQueue.then(() => syncBank(db, pluggy, { dry_run: false, pluggy_account: pluggyAccount }));
+	syncQueue = run.catch(() => {});
+	return run;
+}
+
+// ---------- Webhook do Pluggy ----------
+// O aviso é só um sinal: nada do corpo vira lançamento; a importação relê a API com a nossa chave.
+
+const WEBHOOK_KEY = "bank_webhook";
+type WebhookState = { last_event: string | null; last_event_at: string | null; pending: string[] };
+
+export const webhookState = (db: Db): WebhookState =>
+	getSetting<WebhookState>(db, WEBHOOK_KEY, { last_event: null, last_event_at: null, pending: [] });
+
+/**
+ * Registra um aviso do Pluggy e devolve as contas vinculadas a importar agora (só com sync automático). Sem ele, as
+ * contas ficam marcadas com novidades até a próxima importação. Item que não está em PLUGGY_ITEM_IDS é ignorado.
+ */
+export function recordWebhook(
+	db: Db,
+	pluggy: Pluggy,
+	body: { event?: unknown; itemId?: unknown; accountId?: unknown },
+	autoSync: boolean,
+): string[] {
+	const event = typeof body.event === "string" ? body.event.slice(0, 60) : "";
+	const itemId = typeof body.itemId === "string" ? body.itemId : "";
+	if (!event || !pluggy.itemIds.includes(itemId)) return [];
+	const state = webhookState(db);
+	state.last_event = event;
+	state.last_event_at = new Date().toISOString();
+	let accounts: string[] = [];
+	if (event.startsWith("transactions/")) {
+		accounts = allLinks(db)
+			.filter(
+				(l) => l.item_id === itemId && (typeof body.accountId !== "string" || l.pluggy_account_id === body.accountId),
+			)
+			.map((l) => l.pluggy_account_id);
+		if (!autoSync) state.pending = [...new Set([...state.pending, ...accounts])];
+	}
+	setSetting(db, WEBHOOK_KEY, state);
+	return autoSync ? accounts : [];
+}

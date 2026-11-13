@@ -6,7 +6,7 @@ import { ConfirmButton } from "@/components/confirm";
 import { DateField, SelectField } from "@/components/picker";
 import { Badge, Button, Card, cx, Empty, ErrorBox, Load, Money, Notice, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
-import { brl, dateBr, dateTimeBr, dayLabel, monthLabel, today } from "@/lib/format";
+import { brl, dateBr, dateTimeBr, dayLabel, monthLabel } from "@/lib/format";
 import { useApi, useStore, useSubmit } from "@/lib/store";
 import type {
 	BankAccount,
@@ -125,6 +125,7 @@ function AccountBlock({
 						<span className="min-w-0 truncate">{[account.bank, account.number].filter(Boolean).join(" · ")}</span>
 						<Badge tone={card ? "cyan" : "mute"}>{card ? "Cartão" : "Conta"}</Badge>
 						{link ? <Badge tone="accent">Vinculada</Badge> : <Badge tone="warn">Sem vínculo</Badge>}
+						{link?.has_news && <Badge tone="cyan">Novidades</Badge>}
 					</p>
 				</div>
 				{account.balance !== null && (
@@ -439,6 +440,12 @@ function Connected({ status }: { status: BankStatus }) {
 	return (
 		<div className="space-y-4">
 			{status.message && <Notice>{status.message}</Notice>}
+			{status.webhook?.pending.length ? (
+				<Notice>
+					O banco avisou que há lançamentos novos em {status.webhook.pending.length} conta(s). Pré-visualize e importe
+					quando quiser.
+				</Notice>
+			) : null}
 			<Card
 				pad={false}
 				title="Conexões"
@@ -456,6 +463,11 @@ function Connected({ status }: { status: BankStatus }) {
 					</ul>
 				) : (
 					<p className="px-4 pb-4 text-sm text-mute lg:px-5">Nenhuma conexão informada em PLUGGY_ITEM_IDS.</p>
+				)}
+				{status.webhook?.last_event_at && (
+					<p className="px-4 pb-4 text-xs text-mute lg:px-5">
+						Último aviso do banco: {status.webhook.last_event} em {dateTimeBr(status.webhook.last_event_at)}
+					</p>
 				)}
 			</Card>
 			{status.accounts.length > 0 && (

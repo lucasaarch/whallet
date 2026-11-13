@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createGrok } from "./ai.ts";
-import { linkedCount, syncBank } from "./bank.ts";
+import { linkedCount, queueSync } from "./bank.ts";
 import { openDb } from "./db.ts";
 import { currentMonth, generateRecurring } from "./ledger.ts";
 import { autoSyncEnabled, pluggyFromEnv } from "./pluggy.ts";
@@ -32,7 +32,7 @@ const tick = async () => {
 	if (!pluggy || !autoSyncEnabled() || !linkedCount(db)) return;
 	try {
 		// Só as contagens vão para o log: nada de descrição, valor ou nome.
-		const { totals } = await syncBank(db, pluggy, { dry_run: false });
+		const { totals } = await queueSync(db, pluggy);
 		console.error(`[bank] sincronizado: ${JSON.stringify(totals)}`);
 	} catch (error) {
 		console.error("[bank]", error instanceof Error ? error.message : "erro na sincronização");
@@ -60,6 +60,7 @@ if (process.argv.includes("--stdio")) {
 		username: process.env.UI_USERNAME,
 		password,
 		webDir: hasWeb ? webDir : undefined,
+		webhookSecret: process.env.PLUGGY_WEBHOOK_SECRET,
 	});
 	serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
 		console.error(

@@ -129,13 +129,14 @@ Opcional. O Whallet lê contas, cartões e lançamentos do banco pela API do [Pl
 traz para o livro. Só leitura: nada é enviado ao banco. A conexão com o banco (o "item") é criada no Pluggy; aqui
 entram as credenciais e os ids dos items. Sem as variáveis, a integração fica desligada e o resto funciona igual.
 
-| Variável               | Uso                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| `PLUGGY_CLIENT_ID`     | Credencial da aplicação no Pluggy. Liga a integração junto com `PLUGGY_CLIENT_SECRET`. |
-| `PLUGGY_CLIENT_SECRET` | Segredo da aplicação. Nunca aparece em log nem em mensagem de erro.                    |
-| `PLUGGY_ITEM_IDS`      | Ids dos items (conexões com o banco), separados por vírgula.                           |
-| `PLUGGY_AUTO_SYNC`     | Só `true` liga a importação automática (na subida e a cada 6 h). Padrão: desligada.    |
-| `PLUGGY_BASE_URL`      | Padrão `https://api.pluggy.ai`. Os testes apontam para um Pluggy de mentira.           |
+| Variável                | Uso                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `PLUGGY_CLIENT_ID`      | Credencial da aplicação no Pluggy. Liga a integração junto com `PLUGGY_CLIENT_SECRET`.  |
+| `PLUGGY_CLIENT_SECRET`  | Segredo da aplicação. Nunca aparece em log nem em mensagem de erro.                     |
+| `PLUGGY_ITEM_IDS`       | Ids dos items (conexões com o banco), separados por vírgula.                            |
+| `PLUGGY_AUTO_SYNC`      | Só `true` liga a importação automática (na subida, a cada 6 h e a cada aviso do banco). |
+| `PLUGGY_WEBHOOK_SECRET` | Liga `POST /webhooks/pluggy`; o Pluggy manda no cabeçalho `x-whallet-webhook`.          |
+| `PLUGGY_BASE_URL`       | Padrão `https://api.pluggy.ai`. Os testes apontam para um Pluggy de mentira.            |
 
 Passo a passo (pela IA, pela API ou pela tela **Banco**):
 
@@ -146,6 +147,11 @@ Passo a passo (pela IA, pela API ou pela tela **Banco**):
    criar lançamento nenhum. O livro já está conciliado à mão; o histórico não é importado.
 3. `sync_bank`: traz o que apareceu no banco **depois** do vínculo. O padrão é `dry_run=true`, que faz tudo e desfaz
    (a prévia é exatamente o que a importação gravaria); `dry_run=false` grava. Rodar de novo não duplica.
+4. Webhook (opcional): cadastre no Pluggy `POST https://api.pluggy.ai/webhooks` com `url`
+   `https://<seu-domínio>/webhooks/pluggy`, `event: "all"` e `headers: {"x-whallet-webhook": "<PLUGGY_WEBHOOK_SECRET>"}`.
+   O aviso é só um sinal: nada do corpo vira lançamento. De item fora de `PLUGGY_ITEM_IDS` é ignorado; em
+   `transactions/*`, com `PLUGGY_AUTO_SYNC=true` a conta é importada em segundo plano (uma importação por vez); sem
+   ele, a conta fica marcada com novidades (`bank_status`, tela Banco) até a próxima importação.
 
 Regras da importação:
 

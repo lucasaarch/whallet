@@ -4,10 +4,13 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { type Action, actions, type Ctx } from "./actions.ts";
+import { queueSync, recordWebhook } from "./bank.ts";
+import { autoSyncEnabled } from "./pluggy.ts";
 import {
 	createAttemptLimiter,
 	createSession,
@@ -87,6 +90,8 @@ export type AppOptions = {
 	password?: string;
 	/** Pasta do export estático do Next (web/out). Sem ela, só a API. */
 	webDir?: string;
+	/** Segredo que o Pluggy manda no cabeçalho x-whallet-webhook. Sem ele, /webhooks/pluggy fica desligado. */
+	webhookSecret?: string;
 };
 
 const bearer = (c: Context) => c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
@@ -110,7 +115,7 @@ function clientIp(c: Context): string {
 	return forwarded || env?.incoming?.socket?.remoteAddress || "local";
 }
 
-const RESERVED = /^\/(api|mcp|auth|health)(\/|$)/;
+const RESERVED = /^\/(api|mcp|auth|health|webhooks)(\/|$)/;
 const CSP =
 	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
@@ -183,6 +188,24 @@ export function createApp(ctx: Ctx, token: string, options: AppOptions = {}): Ho
 	app.get("/auth/me", (c) => {
 		const authenticated = hasSession(c);
 		return c.json({ authenticated, username: authenticated ? ui?.username : null });
+	});
+
+	// Aviso do Pluggy: só um sinal. Responde na hora (o Pluggy espera 2xx em poucos segundos) e importa em segundo plano.
+	const hookSecret = options.webhookSecret;
+	app.post("/webhooks/pluggy", bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
+		if (!hookSecret || !ctx.pluggy) return c.json({ error: "Não encontrado." }, 404);
+		if (!safeEqual(c.req.header("x-whallet-webhook"), hookSecret)) return c.json({ error: "unauthorized" }, 401);
+		const body = await c.req.json().catch(() => null);
+		if (!body || typeof body !== "object") return c.json({ error: "JSON inválido." }, 400);
+		const pluggy = ctx.pluggy;
+		const toSync = recordWebhook(ctx.db, pluggy, body, autoSyncEnabled());
+		for (const account of toSync) {
+			queueSync(ctx.db, pluggy, account).then(
+				({ totals }) => console.error(`[bank] webhook: ${JSON.stringify(totals)}`),
+				(error) => console.error("[bank] webhook:", error instanceof Error ? error.message : "erro na sincronização"),
+			);
+		}
+		return c.json({ ok: true, queued: toSync.length });
 	});
 
 	// MCP sem sessão: um servidor e um transporte por requisição.

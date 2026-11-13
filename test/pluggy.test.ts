@@ -10,7 +10,8 @@ process.env.WHALLET_TODAY = "2026-11-13";
 const { actions } = await import("../src/actions.ts");
 const { migrate, openDb } = await import("../src/db.ts");
 const { autoSyncEnabled, createPluggy, pluggyFromEnv } = await import("../src/pluggy.ts");
-const { runAction } = await import("../src/server.ts");
+const { createApp, runAction } = await import("../src/server.ts");
+const { queueSync } = await import("../src/bank.ts");
 
 // Um Pluggy falso de verdade na rede (porta livre): o cliente é exercitado inteiro, do /auth à paginação.
 let bank: FakeBank = fakeBank();
@@ -842,5 +843,56 @@ describe("migração", () => {
 				.recurring_id,
 			null,
 		);
+	});
+});
+
+describe("webhook", () => {
+	const SECRET = "segredo-do-webhook-123";
+	const hook = (body: unknown, headers: Record<string, string> = { "x-whallet-webhook": SECRET }, secret = SECRET) =>
+		createApp(ctx, "token-de-teste-1234567890", { webhookSecret: secret }).request("/webhooks/pluggy", {
+			method: "POST",
+			headers: { "content-type": "application/json", ...headers },
+			body: typeof body === "string" ? body : JSON.stringify(body),
+		});
+	const created = { event: "transactions/created", itemId: "item-pf", accountId: PF };
+
+	test("sem segredo: 404; segredo errado: 401; JSON inválido: 400", async () => {
+		assert.equal((await hook(created, {}, "")).status, 404);
+		assert.equal((await hook(created, {})).status, 401);
+		assert.equal((await hook(created, { "x-whallet-webhook": "outro" })).status, 401);
+		assert.equal((await hook("{x")).status, 400);
+	});
+
+	test("só marca novidades; item de fora é ignorado; importar limpa a marca", async () => {
+		const ignored = await hook({ ...created, itemId: "item-de-outro" });
+		assert.deepEqual([ignored.status, await ignored.json()], [200, { ok: true, queued: 0 }]);
+		assert.equal((await call("bank_status")).webhook.last_event, null);
+
+		bank.transactions[PF].push(debit("novo", "2026-11-13", 15));
+		assert.equal((await hook(created)).status, 200);
+		const status = await call("bank_status");
+		assert.equal(status.webhook.last_event, "transactions/created");
+		assert.deepEqual(status.webhook.pending, [PF]);
+		assert.equal(status.accounts.find((a: Json) => a.pluggy_account === PF).link.has_news, true);
+		assert.equal((await listed()).length, 0, "o aviso não importa nada sozinho");
+
+		await sync({ pluggy_account: PF });
+		assert.deepEqual((await call("bank_status")).webhook.pending, []);
+	});
+
+	test("com PLUGGY_AUTO_SYNC=true importa em segundo plano", async () => {
+		process.env.PLUGGY_AUTO_SYNC = "true";
+		try {
+			bank.transactions[PF].push(debit("auto", "2026-11-13", 22));
+			assert.deepEqual(await (await hook(created)).json(), { ok: true, queued: 1 });
+			await queueSync(ctx.db, ctx.pluggy as NonNullable<Ctx["pluggy"]>); // a fila é serial: espera a do webhook
+			assert.deepEqual(
+				(await listed()).map((t: Json) => t.amount),
+				[22],
+			);
+			assert.deepEqual((await call("bank_status")).webhook.pending, []);
+		} finally {
+			delete process.env.PLUGGY_AUTO_SYNC;
+		}
 	});
 });
