@@ -1,9 +1,22 @@
-import { timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { compress } from "hono/compress";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { type Action, actions, type Ctx } from "./actions.ts";
+import {
+	createAttemptLimiter,
+	createSession,
+	SESSION_COOKIE,
+	SESSION_SECONDS,
+	safeEqual,
+	sessionKey,
+	validSession,
+} from "./session.ts";
 import { UserError } from "./util.ts";
 
 const INSTRUCTIONS = `Whallet: controle financeiro pessoal do dono (PF) e da empresa dele (PJ).
@@ -64,26 +77,108 @@ export function createMcpServer(ctx: Ctx): McpServer {
 	return server;
 }
 
-function sameToken(given: string | undefined, expected: string): boolean {
-	if (!given) return false;
-	const a = Buffer.from(given);
-	const b = Buffer.from(expected);
-	return a.length === b.length && timingSafeEqual(a, b);
+export type AppOptions = {
+	/** Login fixo da UI. Sem senha, o acesso pela UI fica desligado. */
+	username?: string;
+	password?: string;
+	/** Pasta do export estático do Next (web/out). Sem ela, só a API. */
+	webDir?: string;
+};
+
+const bearer = (c: Context) => c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+
+const isHttps = (c: Context) =>
+	(c.req.header("x-forwarded-proto")?.split(",")[0].trim() ?? new URL(c.req.url).protocol.replace(":", "")) === "https";
+
+/** Defesa CSRF além do SameSite: se o navegador mandou Origin, tem de ser o host da própria requisição. */
+function sameOrigin(c: Context): boolean {
+	const origin = c.req.header("origin");
+	if (origin === undefined) return true;
+	if (!URL.canParse(origin)) return false;
+	const hosts = [c.req.header("x-forwarded-host"), c.req.header("host"), new URL(c.req.url).host];
+	return hosts.includes(new URL(origin).host);
 }
 
-export function createApp(ctx: Ctx, token: string): Hono {
+/** IP visto pelo proxy mais próximo (último do X-Forwarded-For); sem proxy, o do socket. */
+function clientIp(c: Context): string {
+	const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
+	const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+	return forwarded || env?.incoming?.socket?.remoteAddress || "local";
+}
+
+const RESERVED = /^\/(api|mcp|auth|health)(\/|$)/;
+const CSP =
+	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+function htmlHeaders(c: Context) {
+	c.header("Cache-Control", "no-cache");
+	c.header("Referrer-Policy", "no-referrer");
+	c.header("X-Frame-Options", "DENY");
+	c.header("Content-Security-Policy", CSP);
+}
+
+export function createApp(ctx: Ctx, token: string, options: AppOptions = {}): Hono {
 	const app = new Hono();
 	app.get("/health", (c) => c.json({ ok: true }));
 
+	const ui = options.password ? { username: options.username || "admin", password: options.password } : null;
+	const key = ui ? sessionKey(token, ui) : null;
+	const hasSession = (c: Context) => key !== null && validSession(key, getCookie(c, SESSION_COOKIE));
+	// Por IP e, como o X-Forwarded-For pode ser forjado sem proxy na frente, um teto geral.
+	const perIp = createAttemptLimiter(10);
+	const overall = createAttemptLimiter(100);
+
 	app.use("/mcp", async (c, next) => {
-		const auth = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
-		if (!sameToken(auth, token)) return c.json({ error: "unauthorized" }, 401);
+		if (!safeEqual(bearer(c), token)) return c.json({ error: "unauthorized" }, 401);
 		await next();
 	});
 	app.use("/api/*", async (c, next) => {
-		const auth = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
-		if (!sameToken(auth, token)) return c.json({ error: "unauthorized" }, 401);
+		c.header("Cache-Control", "no-store");
+		if (safeEqual(bearer(c), token)) return next();
+		if (!hasSession(c)) return c.json({ error: "unauthorized" }, 401);
+		if (c.req.method !== "GET" && !sameOrigin(c)) return c.json({ error: "Origem não permitida." }, 403);
 		await next();
+	});
+
+	app.use("/auth/*", async (c, next) => {
+		c.header("Cache-Control", "no-store");
+		if (c.req.method !== "GET" && !sameOrigin(c)) return c.json({ error: "Origem não permitida." }, 403);
+		await next();
+	});
+	app.post("/auth/login", async (c) => {
+		if (!ui || !key) return c.json({ error: "Acesso pela UI desligado: defina UI_PASSWORD" }, 503);
+		const ip = clientIp(c);
+		const wait = Math.max(perIp.blockedFor(ip), overall.blockedFor("*"));
+		if (wait) {
+			c.header("Retry-After", String(wait));
+			return c.json({ error: `Muitas tentativas erradas. Tente de novo em ${Math.ceil(wait / 60)} min.` }, 429);
+		}
+		const body = (await c.req.json().catch(() => null)) as { username?: unknown; password?: unknown } | null;
+		const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+		const userOk = safeEqual(text(body?.username), ui.username);
+		const passwordOk = safeEqual(text(body?.password), ui.password);
+		if (!userOk || !passwordOk) {
+			perIp.fail(ip);
+			overall.fail("*");
+			return c.json({ error: "Usuário ou senha incorretos." }, 401);
+		}
+		perIp.reset(ip);
+		setCookie(c, SESSION_COOKIE, createSession(key), {
+			httpOnly: true,
+			sameSite: "Strict",
+			path: "/",
+			maxAge: SESSION_SECONDS,
+			secure: isHttps(c),
+		});
+		return c.json({ authenticated: true, username: ui.username });
+	});
+	app.post("/auth/logout", (c) => {
+		deleteCookie(c, SESSION_COOKIE, { path: "/" });
+		return c.json({ authenticated: false, username: null });
+	});
+	app.get("/auth/me", (c) => {
+		const authenticated = hasSession(c);
+		return c.json({ authenticated, username: authenticated ? ui?.username : null });
 	});
 
 	// MCP sem sessão: um servidor e um transporte por requisição.
@@ -151,6 +246,33 @@ export function createApp(ctx: Ctx, token: string): Hono {
 		}
 		const res = await handle(c.req.param("action"), input);
 		return c.json(res.body as object, res.status);
+	});
+
+	// UI: export estático do Next (trailingSlash: /lancamentos/ → lancamentos/index.html).
+	const webDir = options.webDir;
+	if (webDir) {
+		const files = serveStatic({ root: webDir });
+		const gzip = compress();
+		app.use("*", async (c, next) => {
+			if (RESERVED.test(c.req.path)) return next();
+			c.header("X-Content-Type-Options", "nosniff");
+			c.header(
+				"Cache-Control",
+				c.req.path.startsWith("/_next/static/") ? "public, max-age=31536000, immutable" : "no-cache",
+			);
+			return gzip(c, async () => {
+				const res = await files(c, next);
+				if (!res) return;
+				c.res = res;
+				if (res.headers.get("content-type")?.startsWith("text/html")) htmlHeaders(c);
+			});
+		});
+	}
+	app.notFound(async (c) => {
+		if (!webDir || RESERVED.test(c.req.path)) return c.json({ error: "Não encontrado." }, 404);
+		htmlHeaders(c);
+		const page = await readFile(join(webDir, "404.html"), "utf8").catch(() => null);
+		return page === null ? c.text("Página não encontrada.", 404) : c.html(page, 404);
 	});
 
 	return app;

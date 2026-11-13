@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createGrok } from "./ai.ts";
@@ -37,7 +39,19 @@ if (process.argv.includes("--stdio")) {
 		process.exit(1);
 	}
 	const port = Number(process.env.PORT ?? 8080);
-	serve({ fetch: createApp(ctx, token).fetch, port, hostname: "0.0.0.0" }, () =>
-		console.error(`whallet ouvindo em :${port} (MCP em /mcp, API em /api, IA ${ai ? ai.model : "desligada"})`),
+	const webDir = resolve(process.env.WEB_DIR ?? "web/out");
+	const hasWeb = existsSync(webDir);
+	if (!hasWeb) console.error(`[ui] ${webDir} não existe: subindo só a API (rode o build em web/ ou defina WEB_DIR).`);
+	const password = process.env.UI_PASSWORD;
+	if (hasWeb && !password) console.error("[ui] Acesso pela UI desligado: defina UI_PASSWORD.");
+	const app = createApp(ctx, token, {
+		username: process.env.UI_USERNAME,
+		password,
+		webDir: hasWeb ? webDir : undefined,
+	});
+	serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
+		console.error(
+			`whallet ouvindo em :${port} (MCP em /mcp, API em /api, UI ${hasWeb ? "em /" : "desligada"}, IA ${ai ? ai.model : "desligada"})`,
+		),
 	);
 }
