@@ -21,6 +21,7 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { auth } from "@/lib/api";
 import { StoreProvider, useStore } from "@/lib/store";
+import { Logo } from "./logo";
 import { Sheet, SheetBody } from "./sheet";
 import { NewTxSheet } from "./tx-form";
 import { cx, Skeleton } from "./ui";
@@ -41,28 +42,6 @@ const SECONDARY: NavItem[] = [
 ];
 
 const clean = (path: string) => path.replace(/\/+$/, "") || "/";
-
-export function Logo({ className }: { className?: string }) {
-	return (
-		<span className={cx("inline-flex items-center gap-2 font-semibold tracking-tight", className)}>
-			<span className="glow grid size-7 place-items-center rounded-lg bg-accent text-accent-ink" aria-hidden>
-				<svg
-					viewBox="0 0 24 24"
-					className="size-4"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2.6"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M3 7l4 11 5-9 5 9 4-11" />
-				</svg>
-			</span>
-			<span className="text-lg">whallet</span>
-		</span>
-	);
-}
 
 export async function signOut() {
 	await auth.logout().catch(() => null);
@@ -108,7 +87,7 @@ function Frame({ children }: { children: ReactNode }) {
 		<div className="lg:pl-64">
 			{/* Desktop: barra lateral */}
 			<aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-bg/70 px-4 py-5 backdrop-blur-xl lg:flex">
-				<Link href="/" className="rounded-lg px-2" aria-label="Whallet, início">
+				<Link href="/" className="self-start rounded-lg px-1" aria-label="Whallet, início">
 					<Logo />
 				</Link>
 				<button
