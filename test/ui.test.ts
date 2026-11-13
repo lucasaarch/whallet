@@ -21,6 +21,9 @@ writeFileSync(join(webDir, "index.html"), "<h1>Início</h1>");
 writeFileSync(join(webDir, "404.html"), "<h1>Página não encontrada</h1>");
 writeFileSync(join(webDir, "lancamentos", "index.html"), "<h1>Lançamentos</h1>");
 writeFileSync(join(webDir, "_next", "static", "app.js"), "console.log('oi')");
+writeFileSync(join(webDir, "sw.js"), "self.addEventListener('fetch', () => {})");
+writeFileSync(join(webDir, "manifest.webmanifest"), JSON.stringify({ name: "Whallet", start_url: "/" }));
+writeFileSync(join(webDir, "icon-192.png"), "png");
 after(() => rmSync(webDir, { recursive: true, force: true }));
 
 const newApp = (options: object = { ...UI, webDir }) => createApp({ db: openDb(":memory:"), ai: null }, TOKEN, options);
@@ -194,6 +197,30 @@ test("serve o export: index, rota com barra, assets com cache longo, 404.html", 
 	assert.equal(api.status, 404);
 	assert.match(String(api.headers.get("content-type")), /application\/json/);
 	assert.equal((await app.request("/auth/nada")).status, 404);
+});
+
+test("PWA: sw.js e manifest sempre revalidados, com o tipo certo; a CSP libera os dois", async () => {
+	const sw = await app.request("/sw.js");
+	assert.equal(sw.status, 200);
+	assert.match(String(sw.headers.get("content-type")), /^text\/javascript/);
+	// Um sw.js em cache longo prenderia o app numa versão velha.
+	assert.equal(sw.headers.get("cache-control"), "no-cache");
+	assert.equal(sw.headers.get("x-content-type-options"), "nosniff");
+
+	const manifest = await app.request("/manifest.webmanifest");
+	assert.equal(manifest.status, 200);
+	assert.match(String(manifest.headers.get("content-type")), /^application\/manifest\+json/);
+	assert.equal(manifest.headers.get("cache-control"), "no-cache");
+	assert.equal(((await manifest.json()) as { start_url: string }).start_url, "/");
+
+	const icon = await app.request("/icon-192.png");
+	assert.equal(icon.status, 200);
+	assert.match(String(icon.headers.get("content-type")), /^image\/png/);
+
+	const csp = String((await app.request("/")).headers.get("content-security-policy"));
+	assert.match(csp, /manifest-src 'self'/);
+	assert.match(csp, /worker-src 'self'/);
+	assert.match(csp, /default-src 'self'/);
 });
 
 test("sem WEB_DIR: só a API", async () => {

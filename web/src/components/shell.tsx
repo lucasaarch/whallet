@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { auth } from "@/lib/api";
 import { StoreProvider, useStore } from "@/lib/store";
 import { Logo } from "./logo";
+import { OfflineBanner } from "./pwa";
 import { Sheet, SheetBody } from "./sheet";
 import { NewTxSheet } from "./tx-form";
 import { cx, Skeleton } from "./ui";
@@ -129,6 +130,7 @@ function Frame({ children }: { children: ReactNode }) {
 			/>
 
 			<main className="mx-auto w-full max-w-7xl pb-[calc(8rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[calc(1.25rem+env(safe-area-inset-top))] lg:px-8 lg:pb-12 lg:pt-8">
+				<OfflineBanner />
 				{children}
 			</main>
 

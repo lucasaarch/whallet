@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="theme-color" content="#05070a" />
+		<meta name="color-scheme" content="dark" />
+		<meta name="robots" content="noindex" />
+		<title>Sem conexão · Whallet</title>
+		<style>
+			html {
+				color-scheme: dark;
+				background: #05070a;
+			}
+			body {
+				margin: 0;
+				min-height: 100dvh;
+				display: grid;
+				place-items: center;
+				padding: calc(1.5rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
+				box-sizing: border-box;
+				color: #e9eef3;
+				font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+				text-align: center;
+				background:
+					radial-gradient(60rem 32rem at 12% -12%, rgb(197 255 61 / 0.09), transparent 62%),
+					radial-gradient(48rem 30rem at 108% -4%, rgb(67 227 255 / 0.08), transparent 60%), #05070a;
+			}
+			img {
+				width: 7rem;
+				height: 7rem;
+			}
+			h1 {
+				margin: 0.75rem 0 0;
+				font-size: 1.25rem;
+				letter-spacing: -0.02em;
+			}
+			p {
+				margin: 0.5rem auto 0;
+				max-width: 22rem;
+				font-size: 0.875rem;
+				line-height: 1.6;
+				color: #8d97a6;
+			}
+			button {
+				display: inline-flex;
+				align-items: center;
+				height: 2.75rem;
+				margin-top: 1.5rem;
+				padding: 0 1.25rem;
+				border-radius: 0.75rem;
+				background: #c5ff3d;
+				color: #0b1400;
+				font-size: 0.875rem;
+				font-weight: 600;
+				font-family: inherit;
+				border: 0;
+				cursor: pointer;
+			}
+			button:focus-visible {
+				outline: 2px solid #c5ff3d;
+				outline-offset: 2px;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<img src="/logo.svg" alt="" width="112" height="112" />
+			<h1>Sem conexão</h1>
+			<p>O Whallet precisa da internet para mostrar e salvar seus lançamentos. Nada foi perdido: confira a rede e tente de novo.</p>
+			<button type="button" onclick="location.reload()">Tentar de novo</button>
+		</main>
+	</body>
+</html>

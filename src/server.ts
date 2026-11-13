@@ -108,7 +108,7 @@ function clientIp(c: Context): string {
 
 const RESERVED = /^\/(api|mcp|auth|health)(\/|$)/;
 const CSP =
-	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 function htmlHeaders(c: Context) {
 	c.header("Cache-Control", "no-cache");

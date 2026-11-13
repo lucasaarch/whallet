@@ -80,6 +80,13 @@ boa no desktop.
 - **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
   metas), Relatórios (resumo, DRE, tendências, projeção, patrimônio) e Configurações. O formulário de novo
   lançamento tem "Ler comprovante": a IA preenche os campos e você confere antes de salvar.
+- **Instalável (PWA)**: `web/public/manifest.webmanifest` e o service worker `web/public/sw.js` (registrado só no
+  build, não no `next dev`). O cache guarda apenas a casca: arquivos de `/_next/static` e o HTML das telas já
+  abertas; `/api`, `/auth`, `/mcp`, `/webhooks` e `/health` vão sempre à rede. Sem conexão, a tela já visitada abre
+  com um aviso e as outras caem em `offline.html`. Mudou o `sw.js`? Troque o sufixo `-v1` dos caches.
+- **Logo e ícones**: `web/public/logo.svg` (neon) e `icon.svg` (favicon). Os PNGs do PWA saem deles com
+  `node scripts/icons.mjs` em `web/` (precisa de `@resvg/resvg-js`, que não é dependência: veja o cabeçalho do
+  script) e ficam commitados.
 
 Desenvolver a UI com recarga automática (a API precisa estar no ar, com `UI_PASSWORD` definida):
 
