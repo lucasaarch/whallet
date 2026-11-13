@@ -22,6 +22,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
 		reserve_horizon_months: String(settings.reserve_horizon_months),
 		reserve_min_rate: String(Math.round(settings.reserve_min_rate * 100)),
 		invest_share: String(Math.round(settings.invest_share * 100)),
+		living_budget: moneyText(settings.living_budget),
 		notes_for_ai: settings.notes_for_ai ?? "",
 	};
 	const [form, setForm] = useState(original);
@@ -38,6 +39,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
 				reserve_horizon_months: number(f.reserve_horizon_months),
 				reserve_min_rate: number(f.reserve_min_rate) / 100,
 				invest_share: number(f.invest_share) / 100,
+				living_budget: parseMoney(f.living_budget),
 				notes_for_ai: f.notes_for_ai.trim(),
 			});
 			const next = body(form);
@@ -54,6 +56,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
 				if (!(rate >= 0 && rate <= 1)) throw new Error("Percentuais vão de 0 a 100.");
 			if (next.reserve_target_mode === "fixed" && !next.reserve_target_amount)
 				throw new Error("Com meta fixa, informe o valor da meta.");
+			if (next.living_budget !== null && !(next.living_budget > 0))
+				throw new Error("Orçamento do dia a dia: um valor maior que zero, ou vazio para usar a média.");
 			const diff = changes(body(original), next);
 			if (Object.keys(diff).length) {
 				await api("update_settings", diff);
@@ -66,6 +70,15 @@ function SettingsForm({ settings }: { settings: Settings }) {
 
 	return (
 		<form onSubmit={save} className="space-y-4" noValidate>
+			<Card title="Dia a dia">
+				<MoneyField
+					label="Orçamento do dia a dia (por mês)"
+					value={form.living_budget}
+					onValue={(v) => set("living_budget", v)}
+					placeholder="Média do histórico"
+					hint="Mercado, comida, lazer e compras: tudo fora das contas fixas, recorrências, parcelas e faturas já lançadas. O planejamento separa esse valor antes de dizer quanto dá para guardar. Vazio = média do histórico."
+				/>
+			</Card>
 			<Card title="Reserva de emergência">
 				<div className="grid gap-4 lg:grid-cols-2">
 					<SelectField

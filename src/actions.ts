@@ -235,6 +235,14 @@ const settingsShape = {
 		.max(1)
 		.optional()
 		.describe("Depois da meta da reserva, fração da sobra que vai para investimentos; o resto fica livre (padrão 0.5)"),
+	living_budget: z
+		.number()
+		.positive()
+		.nullable()
+		.optional()
+		.describe(
+			"Orçamento do dia a dia em reais por mês (mercado, comida, lazer, compras: tudo fora de contas fixas, recorrências, parcelas e faturas já lançadas). A projeção de caixa o separa antes de dizer quanto dá para guardar. null = média do histórico",
+		),
 	notes_for_ai: z.string().max(4000).optional().describe("Contexto pessoal que a IA considera ao revisar a reserva"),
 };
 

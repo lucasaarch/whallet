@@ -285,6 +285,7 @@ export type ReserveSettings = {
 	reserve_target_mode: "expenses" | "income" | "fixed";
 	reserve_target_amount: number | null;
 	invest_share: number;
+	living_budget: number | null;
 };
 
 export type Settings = ReserveSettings & { notes_for_ai: string | null; defaults: ReserveSettings };
@@ -305,9 +306,20 @@ export type ReservePlan = {
 	month_income: number;
 	month_expenses: number;
 	month_surplus: number;
+	available_to_save: number;
 	suggested_contribution: number;
 	free_after_contribution: number;
 	distribution: { reserve: number; investments: number; free: number };
+	cash_plan: {
+		monthly_capacity: number;
+		starts_month: string | null;
+		living_budget: LivingBudget;
+		cushion: number;
+		cushion_margin: number;
+		lowest_projected_balance: number;
+		lowest_month: string;
+		warning: string | null;
+	};
 	after_target: { from_month: string | null; investments: number; free: number } | null;
 	months_to_target: number | null;
 	reserve_projection: { month: string; reserve: number }[];
@@ -326,14 +338,26 @@ export type ReservePlan = {
 	ai_error?: string;
 };
 
+export type LivingBudget = { monthly: number; source: "configurado" | "media"; months: string[] };
+
 export type SavingCapacity = {
 	monthly_capacity: number;
 	starts_month: string | null;
 	horizon_months: number;
+	living_budget: LivingBudget;
+	cushion: number;
+	cushion_margin: number;
 	avg_monthly_leftover: number;
 	lowest_projected_balance: number;
 	lowest_month: string;
-	months: { month: string; inflow: number; outflow: number; leftover: number; projected_balance: number }[];
+	months: {
+		month: string;
+		inflow: number;
+		outflow: number;
+		leftover: number;
+		projected_balance: number;
+		lowest_balance: number;
+	}[];
 	warning: string | null;
 	notes: string[];
 };

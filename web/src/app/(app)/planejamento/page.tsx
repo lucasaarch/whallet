@@ -200,11 +200,28 @@ function ReserveCard() {
 						{r.history_warning && <Notice>{r.history_warning}</Notice>}
 						<div className="rounded-xl border border-line bg-white/3 p-4">
 							<div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-								<p className="text-sm font-medium">Como distribuir a sobra de {monthLabel(r.month)}</p>
-								<p className="text-xs text-mute">
-									sobra do mês <Money value={r.month_surplus} signed className="font-medium" />
-								</p>
+								<p className="text-sm font-medium">Dá para guardar em {monthLabel(r.month)}</p>
+								<Money value={r.available_to_save} className="text-lg font-semibold" />
 							</div>
+							<dl className="mb-4 space-y-1 text-xs text-mute">
+								<div className="flex justify-between gap-3">
+									<dt>
+										Dia a dia separado
+										{r.cash_plan.living_budget.source === "configurado" ? " (seu orçamento)" : " (média do histórico)"}
+									</dt>
+									<dd className="num text-ink">{brl(r.cash_plan.living_budget.monthly)}/mês</dd>
+								</div>
+								<div className="flex justify-between gap-3">
+									<dt>Colchão que fica na conta</dt>
+									<dd className="num text-ink">{brl(r.cash_plan.cushion)}</dd>
+								</div>
+								{r.cash_plan.starts_month && r.cash_plan.starts_month > r.month && (
+									<div className="flex justify-between gap-3">
+										<dt>A partir de {monthLabel(r.cash_plan.starts_month)}</dt>
+										<dd className="num text-ink">{brl(r.cash_plan.monthly_capacity)}/mês</dd>
+									</div>
+								)}
+							</dl>
 							<SplitBar
 								parts={[
 									{ name: "Reserva", value: r.distribution.reserve, tone: "cyan" },
@@ -362,11 +379,17 @@ export default function PlanningPage() {
 												: `em ${g.saving_capacity.horizon_months} meses de projeção`
 										}
 									/>
-									<p className="text-xs text-mute">
-										Menor saldo projetado:{" "}
-										<Money value={g.saving_capacity.lowest_projected_balance} className="text-ink" /> em{" "}
-										{monthLabel(g.saving_capacity.lowest_month)}
-									</p>
+									<div className="space-y-0.5 text-right text-xs text-mute">
+										<p>
+											Dia a dia <Money value={g.saving_capacity.living_budget.monthly} className="text-ink" />
+											/mês · colchão <Money value={g.saving_capacity.cushion} className="text-ink" />
+										</p>
+										<p>
+											Pior dia projetado:{" "}
+											<Money value={g.saving_capacity.lowest_projected_balance} className="text-ink" /> em{" "}
+											{monthLabel(g.saving_capacity.lowest_month)}
+										</p>
+									</div>
 								</div>
 								{g.saving_capacity.warning && <Notice>{g.saving_capacity.warning}</Notice>}
 								{g.goals.length === 0 ? (

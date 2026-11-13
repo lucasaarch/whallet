@@ -300,7 +300,7 @@ describe("recorrências, projeção e reserva", () => {
 		assert.equal(p.months[2].outflow.card_invoices, 50);
 	});
 
-	test("reserva: meta pela média de gastos e aporte limitado à sobra", async () => {
+	test("reserva: meta pela média de gastos e aporte limitado à folga do caixa", async () => {
 		for (const m of ["2026-08", "2026-09", "2026-10"]) {
 			await call("create_transaction", {
 				type: "expense",
@@ -326,15 +326,32 @@ describe("recorrências, projeção e reserva", () => {
 			account: "Nubank PF",
 			description: "Gastos",
 		});
-		const plan = await call("reserve_plan", { use_ai: false });
+		let plan = await call("reserve_plan", { use_ai: false });
 		assert.equal(plan.avg_monthly_expenses, 4000);
 		assert.equal(plan.target, 24000);
 		assert.equal(plan.current, 3000);
 		assert.equal(plan.gap, 21000);
 		assert.equal(plan.month_surplus, 4000);
-		// max(21000/12 = 1750, 20% de 4000 = 800) = 1750
+		// O mês sobrou 4.000, mas sem renda prevista o dia a dia (4.000/mês) zera o caixa em dezembro: nada a guardar.
+		assert.equal(plan.suggested_contribution, 0);
+		assert.equal(plan.months_to_target, null);
+		assert.match(plan.cash_plan.warning, /negativo/);
+
+		await call("create_recurring", {
+			type: "income",
+			amount: 6000,
+			day_of_month: 5,
+			account: "Inter PJ",
+			description: "Salário",
+			start_month: "2026-12",
+		});
+		plan = await call("reserve_plan", { use_ai: false });
+		// Folga de ~2.013/mês (sobra 2.000/mês + caixa, menos o colchão); aporte = max(21.000 ÷ 12, 20% da folga) = 1.750
+		assert.ok(plan.cash_plan.monthly_capacity > 1750 && plan.cash_plan.monthly_capacity < 2100);
+		assert.equal(plan.available_to_save, plan.cash_plan.monthly_capacity);
 		assert.equal(plan.suggested_contribution, 1750);
 		assert.equal(plan.months_to_target, 12);
+		assert.equal(plan.cash_plan.cushion_margin, 800); // 20% do dia a dia de 4.000
 	});
 
 	test("patrimônio soma contas e bens e tira dívidas e faturas", async () => {
@@ -425,7 +442,8 @@ describe("metas, limites e lembretes", () => {
 		await expense(1000, "2026-11-06");
 		const plan = await call("reserve_plan", { use_ai: false });
 		assert.equal(plan.gap, 0);
-		assert.deepEqual(plan.distribution, { reserve: 0, investments: 2400, free: 1600 });
+		// folga do caixa: 18.000 parados por 12 meses = 1.500/mês; 60% para investimentos
+		assert.deepEqual(plan.distribution, { reserve: 0, investments: 900, free: 600 });
 		assert.equal(plan.after_target, null);
 	});
 
@@ -530,9 +548,11 @@ describe("metas, limites e lembretes", () => {
 		const rec = { account: "Nubank PF" };
 		await call("create_recurring", { ...rec, type: "income", amount: 5000, day_of_month: 20, description: "Renda" });
 		await call("create_recurring", { ...rec, type: "expense", amount: 2000, day_of_month: 10, description: "Contas" });
-		// caixa 14.000 + 3.000/mês: guardar c/mês sem ficar negativo em 12 meses = (14.000 + 12 × 3.000) ÷ 12
+		// caixa 14.000 + 3.000/mês. Só o fim do mês daria (14.000 + 12 × 3.000) ÷ 12 = 4.166,66, mas no dia 10 do 12º mês
+		// as contas (2.000) saem antes da renda do dia 20: (14.000 + 11 × 3.000 − 2.000) ÷ 11 = 4.090,90.
 		const { saving_capacity } = await call("list_goals");
-		assert.equal(saving_capacity.monthly_capacity, 4166.66);
+		assert.equal(saving_capacity.monthly_capacity, 4090.9);
+		assert.equal(saving_capacity.cushion, 2000);
 		assert.equal(saving_capacity.avg_monthly_leftover, 3000);
 
 		await call("upsert_goal", { name: "Viagem", target: 6000, months: 3 });
@@ -543,8 +563,8 @@ describe("metas, limites e lembretes", () => {
 		assert.equal(goals.Viagem.deadline_mode, "fixed");
 		assert.equal(goals.Viagem.monthly_needed, 2000);
 		assert.equal(goals.Viagem.on_track, true);
-		// folga 4.166,66 − 2.000 da viagem = 2.166,66/mês; reserva falta 22.000 → 11 meses
-		assert.equal(goals.Reserva.monthly_needed, 2166.66);
+		// folga 4.090,90 − 2.000 da viagem = 2.090,90/mês; reserva falta 22.000 → 11 meses
+		assert.equal(goals.Reserva.monthly_needed, 2090.9);
 		assert.equal(goals.Reserva.months_left, 11);
 		assert.equal(goals.Reserva.deadline, "2027-09");
 		// o carro começa depois da reserva
@@ -559,6 +579,25 @@ describe("metas, limites e lembretes", () => {
 		const none = await call("upsert_goal", { name: "Viagem", deadline: null });
 		assert.equal(none.deadline_mode, "none");
 		assert.equal(none.deadline, null);
+	});
+
+	test("orçamento do dia a dia substitui a média; o resto do mês gasta no ritmo dele mesmo acima da média", async () => {
+		await expense(4000, "2026-10-15");
+		await expense(5000, "2026-11-06"); // novembro já passou da média de 4.000
+		const estimate = async (scope = "all") =>
+			(await call("cashflow_projection", { months: 2, scope })).months.map(
+				(m: { outflow: { variable_estimate: number } }) => m.outflow.variable_estimate,
+			);
+		assert.deepEqual(await estimate(), [2400, 4000]); // 4.000 × 18 dos 30 dias que faltam
+		await call("update_settings", { living_budget: 3000 });
+		assert.equal((await call("get_settings")).living_budget, 3000);
+		const p = await call("cashflow_projection", { months: 1 });
+		assert.deepEqual(p.living_budget, { monthly: 3000, source: "configurado", months: [] });
+		assert.deepEqual(await estimate(), [1800, 3000]);
+		assert.deepEqual(await estimate("pf"), [2400, 4000]); // PF sozinha segue a média
+		assert.equal((await call("list_goals")).saving_capacity.cushion_margin, 600);
+		await call("update_settings", { living_budget: null });
+		assert.deepEqual(await estimate(), [2400, 4000]);
 	});
 
 	test("mês com caixa negativo: guardar só começa depois dele", async () => {

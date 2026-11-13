@@ -87,15 +87,16 @@ async function seed() {
 describe("previsão do mês", () => {
 	test("a projeção de caixa dá os mesmos números de antes da previsão item a item", async () => {
 		await seed();
-		// Saldos gerados pela cashflow_projection anterior ao refactor, no mesmo cenário (14 meses).
+		// Saldos gerados pela cashflow_projection anterior ao refactor, no mesmo cenário (14 meses). PF e consolidado:
+		// −200 desde que o resto do mês corrente gasta no ritmo da média (333,33 × 18/30) mesmo com o mês acima dela.
 		const expected: Record<string, number[]> = {
 			all: [
-				9070, 11773.33, 15327.67, 17582, 19536.33, 21790.67, 24045, 26299.33, 28553.67, 30808, 33062.33, 35316.67,
-				37571, 39825.33,
+				8870, 11573.33, 15127.67, 17382, 19336.33, 21590.67, 23845, 26099.33, 28353.67, 30608, 32862.33, 35116.67,
+				37371, 39625.33,
 			],
 			pf: [
-				-1390, -1273.33, -1886.67, -3800, -6013.33, -7926.67, -9840, -11753.33, -13666.67, -15580, -17493.33, -19406.67,
-				-21320, -23233.33,
+				-1590, -1473.33, -2086.67, -4000, -6213.33, -8126.67, -10040, -11953.33, -13866.67, -15780, -17693.33,
+				-19606.67, -21520, -23433.33,
 			],
 			pj: [
 				10460, 13046.67, 17214.33, 21382, 25549.67, 29717.33, 33885, 38052.67, 42220.33, 46388, 50555.67, 54723.33,

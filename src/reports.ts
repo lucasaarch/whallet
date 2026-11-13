@@ -304,6 +304,8 @@ type FcCtx = {
 	cm: string;
 	cards: CardRow[];
 	avg: ReturnType<typeof variableAverages>;
+	/** avg.expenses veio do orçamento do dia a dia (living_budget), não da média. */
+	budgetConfigured: boolean;
 	now: string;
 	names: Map<string, string>;
 };
@@ -318,12 +320,16 @@ function forecastContext(db: Db, scope: ScopeFilter): FcCtx {
 		}
 	}
 	const cm = currentMonth();
+	const avg = variableAverages(db, cm, scope);
+	// O orçamento do dia a dia vale para o consolidado; PF e PJ sozinhas seguem a média de cada uma.
+	const budget = scope === "all" ? getSetting<number | null>(db, "living_budget", null) : null;
 	return {
 		cm,
 		cards: (db.prepare("SELECT * FROM cards WHERE archived = 0").all() as CardRow[]).filter((c) =>
 			inScope(scope, c.scope),
 		),
-		avg: variableAverages(db, cm, scope),
+		avg: budget == null ? avg : { ...avg, expenses: toCents(budget) },
+		budgetConfigured: budget != null,
 		now: today(),
 		names,
 	};
@@ -451,13 +457,14 @@ function monthDetail(db: Db, m: string, scope: ScopeFilter, ctx: FcCtx) {
 		estIn = avg.income;
 		estOut = avg.expenses;
 		if (m === cm) {
-			// Mês corrente: só o que ainda falta da média, proporcional aos dias restantes.
+			// Mês corrente: os dias que faltam ainda gastam no ritmo do mês, mesmo que o mês já tenha passado da
+			// média (ninguém fica sem comer até o dia 30). A receita avulsa é conservadora: só o que falta da média.
 			const left = (daysInMonth(m) - Number(now.slice(8, 10)) + 1) / daysInMonth(m);
 			const done = monthFlows(db, m, scope).filter(
-				(t) => !t.recurring_id && !t.installment_total && t.nature !== "fixed",
+				(t) => !t.recurring_id && !t.installment_total && t.nature !== "fixed" && isIn(t),
 			);
-			estIn = Math.max(0, Math.min(avg.income * left, avg.income - sum(done.filter(isIn))));
-			estOut = Math.max(0, Math.min(avg.expenses * left, avg.expenses - sum(done.filter((t) => !isIn(t)))));
+			estIn = Math.max(0, Math.min(avg.income * left, avg.income - sum(done)));
+			estOut = avg.expenses * left;
 		}
 	}
 	return { account, invoices: invs, estIn, estOut };
@@ -469,6 +476,34 @@ const sumOf = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0)
 const accountSum = (d: MonthDetail, type: FcItem["type"], paid: boolean) =>
 	sumOf(d.account.filter((x) => x.type === type && (x.status === "paid") === paid));
 const cardsRemaining = (d: MonthDetail) => d.invoices.reduce((s, x) => s + x.remaining, 0);
+
+/**
+ * Quanto o saldo desce, no pior dia do mês, abaixo do saldo do começo do mês (no mês corrente, de hoje): as contas
+ * que vencem antes de o dinheiro entrar. O variável se espalha igual pelos dias; no mesmo dia, sai antes de entrar.
+ */
+function monthDip(d: MonthDetail, m: string, now: string) {
+	const days = daysInMonth(m);
+	const first = m === now.slice(0, 7) ? Number(now.slice(8, 10)) : 1;
+	const day = (date: string) =>
+		date.slice(0, 7) < m ? first : Math.max(first, Math.min(days, Number(date.slice(8, 10))));
+	const ins = new Array<number>(days + 1).fill(0);
+	const outs = new Array<number>(days + 1).fill(0);
+	for (const x of d.account) {
+		if (x.status === "paid") continue;
+		if (x.type === "income") ins[day(x.date)] += x.amount;
+		else outs[day(x.date)] += x.amount;
+	}
+	for (const inv of d.invoices) outs[day(inv.due_date)] += inv.remaining;
+	const n = days - first + 1;
+	let run = 0;
+	let low = 0;
+	for (let i = first; i <= days; i++) {
+		run -= outs[i] + d.estOut / n;
+		low = Math.min(low, run);
+		run += ins[i] + d.estIn / n;
+	}
+	return -low;
+}
 
 /** Projeção de caixa: saldo em conta mês a mês, com o que é conhecido + média do variável. */
 export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all") {
@@ -487,6 +522,7 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 		const cardsOut = cardsRemaining(d);
 		const inflow = knownIn + d.estIn;
 		const outflow = knownOut + cardsOut + d.estOut;
+		const lowest = balance - monthDip(d, m, ctx.now);
 		balance += inflow - outflow;
 		result.push({
 			month: m,
@@ -503,17 +539,26 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 			},
 			net: r(inflow - outflow),
 			projected_balance: r(balance),
+			lowest_balance: r(lowest),
 		});
 	}
 	return {
 		scope,
 		starting_balance: r(startingBalance),
 		invested_in_accounts: r(invested),
+		living_budget: {
+			monthly: r(avg.expenses),
+			source: ctx.budgetConfigured ? "configurado" : "media",
+			months: ctx.budgetConfigured ? [] : avg.months,
+		},
 		months: result,
 		assumptions: [
 			"Conhecido = pendentes já lançados + recorrências do mês ainda não lançadas + faturas em aberto.",
-			`Variável = média mensal de lançamentos avulsos de ${avg.months.length ? avg.months.join(", ") : "nenhum mês (sem histórico)"}.`,
-			"Mês atual: só o que ainda falta da média variável, proporcional aos dias que restam.",
+			ctx.budgetConfigured
+				? `Gastos do dia a dia = orçamento configurado (living_budget), ${brl(avg.expenses)}/mês.`
+				: `Gastos do dia a dia = média mensal de lançamentos avulsos de ${avg.months.length ? avg.months.join(", ") : "nenhum mês (sem histórico)"}.`,
+			"Mês atual: os dias que restam gastam no ritmo do orçamento do dia a dia, proporcional aos dias.",
+			"lowest_balance = o saldo no pior dia do mês (contas que vencem antes de o dinheiro entrar).",
 			"Saldo inicial = contas não arquivadas, sem as de investimento.",
 			historyWarning(avg.months),
 		].filter(Boolean),
@@ -646,6 +691,7 @@ export const reserveDefaults = {
 	reserve_target_mode: "expenses" as ReserveTargetMode,
 	reserve_target_amount: null as number | null,
 	invest_share: 0.5,
+	living_budget: null as number | null,
 };
 
 export function reserveSettings(db: Db) {
@@ -657,6 +703,7 @@ export function reserveSettings(db: Db) {
 		reserve_target_mode: getSetting(db, "reserve_target_mode", d.reserve_target_mode),
 		reserve_target_amount: getSetting(db, "reserve_target_amount", d.reserve_target_amount),
 		invest_share: getSetting(db, "invest_share", d.invest_share),
+		living_budget: getSetting(db, "living_budget", d.living_budget),
 	};
 }
 
@@ -684,8 +731,10 @@ function reserveSources(db: Db) {
 
 /**
  * Reserva de emergência. Meta: média de gastos × meses (expenses), média de renda × meses (income)
- * ou valor fixo (fixed). Aporte sugerido no mês: o que sobra, limitado ao que falta; nunca menos que
- * reserve_min_rate da sobra enquanto a meta não foi atingida. Meta atingida: a sobra se divide entre
+ * ou valor fixo (fixed). Quanto dá para guardar (disponível) sai da projeção de caixa (savingCapacity): o que
+ * sobra depois das contas, faturas, do orçamento do dia a dia e do colchão, sem nenhum mês no vermelho — a mesma
+ * folga das metas. Mês passado: a sobra realizada. Aporte = o disponível, limitado ao que falta; ao menos o que
+ * falta ÷ reserve_horizon_months ou reserve_min_rate do disponível. Meta atingida: o disponível se divide entre
  * investimentos (invest_share) e dinheiro livre.
  */
 export function reservePlan(db: Db, month = currentMonth()) {
@@ -733,17 +782,27 @@ export function reservePlan(db: Db, month = currentMonth()) {
 			: (mode === "income" ? avgIncome : avgExpenses) * s.reserve_months;
 	const gap = Math.max(0, target - current);
 
-	let suggested = 0;
-	if (surplus > 0 && gap > 0) {
-		suggested = Math.min(surplus, gap, Math.max(gap / s.reserve_horizon_months, surplus * s.reserve_min_rate));
-	}
-	const monthsToTarget = gap === 0 ? 0 : suggested > 0 ? Math.ceil(gap / suggested) : null;
-	const investments = gap === 0 ? positive * s.invest_share : 0;
+	const cash = savingCapacity(db);
+	const cap = toCents(cash.monthly_capacity);
+	const past = month < currentMonth();
+	const available = past ? positive : cash.starts_month && month >= cash.starts_month ? cap : 0;
+	const contribution = (avail: number) =>
+		avail > 0 && gap > 0
+			? Math.min(avail, gap, Math.max(gap / s.reserve_horizon_months, avail * s.reserve_min_rate))
+			: 0;
+	const suggested = contribution(available);
+	// Daqui para a frente o aporte segue a folga do caixa, que pode começar só num mês seguinte.
+	const perMonth = past ? suggested : contribution(cap);
+	const begin = !past && cash.starts_month && cash.starts_month > month ? cash.starts_month : month;
+	const offset = monthsBetween(month, begin).length - 1;
+	const monthsToTarget = gap === 0 ? 0 : perMonth > 0 ? offset + Math.ceil(gap / perMonth) : null;
+	const investments = gap === 0 ? available * s.invest_share : 0;
 	const projection = [];
 	let acc = current;
-	for (let i = 1; i <= 12; i++) {
-		acc = Math.min(target > current ? target : acc, acc + suggested);
-		projection.push({ month: addMonths(month, i - 1), reserve: r(acc) });
+	for (let i = 0; i < 12; i++) {
+		const m = addMonths(month, i);
+		if (m >= begin) acc = Math.min(target > current ? target : acc, acc + perMonth);
+		projection.push({ month: m, reserve: r(acc) });
 	}
 	const warning = historyWarning(prev);
 	return {
@@ -762,20 +821,31 @@ export function reservePlan(db: Db, month = currentMonth()) {
 		month_income: r(income),
 		month_expenses: r(expenses),
 		month_surplus: r(surplus),
+		available_to_save: r(available),
 		suggested_contribution: r(suggested),
-		free_after_contribution: r(surplus - suggested),
+		free_after_contribution: r(available - suggested),
 		distribution: {
 			reserve: r(suggested),
 			investments: r(investments),
-			free: r(positive - suggested - investments),
+			free: r(available - suggested - investments),
+		},
+		cash_plan: {
+			monthly_capacity: cash.monthly_capacity,
+			starts_month: cash.starts_month,
+			living_budget: cash.living_budget,
+			cushion: cash.cushion,
+			cushion_margin: cash.cushion_margin,
+			lowest_projected_balance: cash.lowest_projected_balance,
+			lowest_month: cash.lowest_month,
+			warning: cash.warning,
 		},
 		after_target:
 			gap === 0
 				? null
 				: {
 						from_month: monthsToTarget ? addMonths(month, monthsToTarget) : null,
-						investments: r(positive * s.invest_share),
-						free: r(positive * (1 - s.invest_share)),
+						investments: r(cap * s.invest_share),
+						free: r(cap * (1 - s.invest_share)),
 					},
 		months_to_target: monthsToTarget,
 		reserve_projection: projection,
@@ -791,7 +861,12 @@ export function reservePlan(db: Db, month = currentMonth()) {
 			gap === 0
 				? `Meta da reserva atingida: ${Math.round(s.invest_share * 100)}% da sobra vai para investimentos e o resto fica livre (invest_share).`
 				: null,
-			surplus <= 0 ? "O mês não tem sobra (receitas ≤ despesas): nada a reservar." : null,
+			past
+				? surplus <= 0
+					? "O mês não teve sobra (receitas ≤ despesas): nada a reservar."
+					: null
+				: "Quanto guardar sai da projeção de caixa (a mesma folga das metas): já separa contas, faturas, o dia a dia e o colchão.",
+			!past ? cash.warning : null,
 			!sources.length ? "Nenhuma conta ou patrimônio marcado como reserva (is_reserve)." : null,
 		].filter(Boolean),
 	};
@@ -934,27 +1009,55 @@ type GoalRow = {
 	priority: number;
 };
 
+/** Margem do colchão: quanto do orçamento do dia a dia um mês pode sair mais caro sem apertar. */
+const CUSHION_MARGIN = 0.2;
+
 /**
- * Quanto dá para guardar por mês sem o caixa (PF + PJ, sem as contas de investimento) ficar negativo em
- * nenhum dos próximos `months` meses, depois de contas, recorrências, faturas e média dos variáveis.
- * Se o caixa já fica negativo em algum mês mesmo sem guardar nada, guardar só começa depois do último mês
- * negativo (s). Guardando c por mês a partir de s, no mês i saíram (i − s + 1) × c: c = min(saldo_i ÷ (i − s + 1)).
+ * Quanto dá para guardar por mês sem o caixa (PF + PJ, sem as contas de investimento) descer da margem em nenhum
+ * dia dos próximos `months` meses, depois de contas, recorrências, faturas e o orçamento do dia a dia.
+ * Margem = 20% do orçamento do dia a dia (um mês mais caro), que nunca vira sugestão de guardar.
+ * Guardando c por mês a partir do mês s (no fim de cada mês): no fim do mês i saíram (i − s + 1) × c e, no pior
+ * dia do mês i, (i − s) × c. Então c = min((fim_i − margem) ÷ (i − s + 1), (pior_i − margem) ÷ (i − s)).
+ * s = o primeiro mês a partir do qual nenhum mês fica abaixo da margem mesmo sem guardar.
+ * Colchão = margem + a maior descida dentro de um mês (contas antes da receita) a partir de s: o mínimo que fica
+ * na conta no começo de cada mês.
  */
 export function savingCapacity(db: Db, months = 12) {
 	const p = cashflowProjection(db, months, "all");
-	const balances = p.months.map((m) => toCents(m.projected_balance));
-	const start = balances.findLastIndex((b) => b < 0) + 1;
-	const rest = balances.slice(start);
-	const capacity = rest.length ? Math.max(0, Math.floor(Math.min(...rest.map((b, i) => b / (i + 1))))) : 0;
+	const margin = toCents(p.living_budget.monthly) * CUSHION_MARGIN;
+	const ends = p.months.map((m) => toCents(m.projected_balance) - margin);
+	const lows = p.months.map((m) => toCents(m.lowest_balance) - margin);
+	const start = Math.max(
+		0,
+		ends.findLastIndex((b) => b < 0) + 1,
+		lows.findLastIndex((b) => b < 0),
+	);
+	let capacity = 0;
+	if (start < months) {
+		capacity = Number.POSITIVE_INFINITY;
+		for (let i = start; i < months; i++) {
+			capacity = Math.min(capacity, ends[i] / (i - start + 1));
+			if (i > start) capacity = Math.min(capacity, lows[i] / (i - start));
+		}
+		capacity = Math.max(0, Math.floor(capacity));
+	}
 	const startMonth = start < months ? p.months[start].month : null;
-	const low = balances.indexOf(Math.min(...balances));
+	const opening = (i: number) => toCents(i ? p.months[i - 1].projected_balance : p.starting_balance);
+	const dips = p.months.map((m, i) => opening(i) - toCents(m.lowest_balance));
+	const cushion = margin + Math.max(0, ...dips.slice(start < months ? start : 0));
+	const lowsRaw = p.months.map((m) => toCents(m.lowest_balance));
+	const low = lowsRaw.indexOf(Math.min(...lowsRaw));
 	const leftovers = p.months.map((m) => toCents(m.net));
+	const budget = p.living_budget;
 	return {
 		monthly_capacity: r(capacity),
 		starts_month: capacity ? startMonth : null,
 		horizon_months: months,
+		living_budget: budget,
+		cushion: r(cushion),
+		cushion_margin: r(margin),
 		avg_monthly_leftover: r(leftovers.reduce((a, b) => a + b, 0) / leftovers.length),
-		lowest_projected_balance: r(balances[low]),
+		lowest_projected_balance: r(lowsRaw[low]),
 		lowest_month: p.months[low].month,
 		months: p.months.map((m) => ({
 			month: m.month,
@@ -962,9 +1065,10 @@ export function savingCapacity(db: Db, months = 12) {
 			outflow: m.outflow.total,
 			leftover: m.net,
 			projected_balance: m.projected_balance,
+			lowest_balance: m.lowest_balance,
 		})),
 		warning: start
-			? `O caixa previsto fica negativo (mínimo de ${brl(balances[low])} em ${p.months[low].month}) mesmo sem guardar nada: cubra isso primeiro. ${
+			? `O caixa previsto fica ${lowsRaw[low] < 0 ? "negativo" : "abaixo da margem"} (pior dia: ${brl(lowsRaw[low])} em ${p.months[low].month}) mesmo sem guardar nada: cubra isso primeiro. ${
 					capacity ? `Guardar só a partir de ${startMonth}.` : "Não há folga para guardar no horizonte."
 				}`
 			: capacity
@@ -972,8 +1076,11 @@ export function savingCapacity(db: Db, months = 12) {
 				: "Sem folga para guardar sem deixar o caixa no vermelho.",
 		notes: [
 			"Caixa consolidado PF + PJ (o dinheiro da PJ chega à PF como distribuição de lucros).",
-			"Sobra do mês = entradas − contas, recorrências, faturas previstas e média dos gastos variáveis.",
-			historyWarning(variableAverages(db, currentMonth(), "all").months),
+			`Sobra do mês = entradas − contas, recorrências, faturas previstas e o dia a dia (${brl(toCents(budget.monthly))}/mês, ${
+				budget.source === "configurado" ? "orçamento configurado" : "média do histórico"
+			}).`,
+			`Colchão de ${brl(cushion)}: ${brl(margin)} de margem (20% do dia a dia) + ${brl(cushion - margin)} da maior descida dentro de um mês, quando as contas vencem antes de o dinheiro entrar. Ele fica na conta e nunca entra no quanto guardar.`,
+			budget.source === "configurado" ? null : historyWarning(budget.months),
 		].filter(Boolean),
 	};
 }
