@@ -2,8 +2,9 @@
 
 import { ChevronDown, CreditCard, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
+import { DateField, dayOptions, SelectField } from "@/components/picker";
 import { Sheet, SheetForm } from "@/components/sheet";
-import { EditTxSheet, OriginSelect, originRef } from "@/components/tx-form";
+import { EditTxSheet, OriginSelect, originRef, SCOPES } from "@/components/tx-form";
 import {
 	Badge,
 	Button,
@@ -19,7 +20,6 @@ import {
 	Progress,
 	Row,
 	Rows,
-	SelectField,
 	TextField,
 	Toggle,
 } from "@/components/ui";
@@ -28,7 +28,7 @@ import { brl, dateBr, dayLabel, INVOICE_STATUS, moneyText, monthLabel, parseMone
 import { useApi, useStore, useSubmit } from "@/lib/store";
 import type { Card as CardT, Invoice, Tx } from "@/lib/types";
 
-const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
+const DAYS = dayOptions();
 
 function CardForm({ card, onDone }: { card: CardT | null; onDone: () => void }) {
 	const store = useStore();
@@ -92,10 +92,12 @@ function CardForm({ card, onDone }: { card: CardT | null; onDone: () => void }) 
 				data-autofocus={card ? undefined : true}
 			/>
 			<div className="grid grid-cols-2 gap-3">
-				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v as "pf" | "pj")}>
-					<option value="pf">PF</option>
-					<option value="pj">PJ</option>
-				</SelectField>
+				<SelectField
+					label="PF ou PJ"
+					value={form.scope}
+					onValue={(v) => set("scope", v as "pf" | "pj")}
+					options={SCOPES}
+				/>
 				<TextField
 					label="Titular"
 					value={form.holder}
@@ -104,16 +106,13 @@ function CardForm({ card, onDone }: { card: CardT | null; onDone: () => void }) 
 					hint="Só se o cartão for de outra pessoa"
 					maxLength={100}
 				/>
-				<SelectField label="Dia do fechamento" value={form.closing_day} onValue={(v) => set("closing_day", v)}>
-					{DAYS.map((d) => (
-						<option key={d}>{d}</option>
-					))}
-				</SelectField>
-				<SelectField label="Dia do vencimento" value={form.due_day} onValue={(v) => set("due_day", v)}>
-					{DAYS.map((d) => (
-						<option key={d}>{d}</option>
-					))}
-				</SelectField>
+				<SelectField
+					label="Dia do fechamento"
+					value={form.closing_day}
+					onValue={(v) => set("closing_day", v)}
+					options={DAYS}
+				/>
+				<SelectField label="Dia do vencimento" value={form.due_day} onValue={(v) => set("due_day", v)} options={DAYS} />
 			</div>
 			<MoneyField
 				label="Limite próprio"
@@ -180,7 +179,7 @@ function PayForm({ card, invoice, onDone }: { card: CardT; invoice: Invoice; onD
 			<OriginSelect label="Conta que paga" cards={false} value={account} onValue={setAccount} />
 			<div className="grid grid-cols-2 gap-3">
 				<MoneyField label="Valor" value={amount} onValue={setAmount} hint="Menos que o total = pagamento parcial" />
-				<TextField label="Data do pagamento" type="date" value={date} onValue={setDate} />
+				<DateField label="Data do pagamento" value={date} onValue={setDate} />
 			</div>
 		</SheetForm>
 	);

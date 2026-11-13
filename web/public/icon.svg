@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<title>Whallet</title>
+	<rect width="64" height="64" rx="14" fill="#05070a" />
+	<g transform="translate(32 32.5) scale(0.92) translate(-30 -31)">
+	<path d="M22 27H45C51.5 27 56 31.5 56 37.5V43C56 49 51.5 53 45.5 53H20C14 53 10 49 10 43V34C10 28 12 24 12 19C9 19 5 16 4 11C8 12 12 13 14 16C15 12 19 9 24 9C24 14 21 18 17 20C17 24 19 27 22 27Z" fill="#c5ff3d" />
+	<path d="M57 34.5H47A5.5 5.5 0 0 0 47 45.5H57Z" fill="#05070a" />
+	<circle cx="47.5" cy="40" r="2.3" fill="#c5ff3d" />
+	<path d="M41 21V16.5M41 16.5C41 12 37 10 34 12.5M41 16.5C41 12 45 10 48 12.5" fill="none" stroke="#43e3ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+</svg>

@@ -2,7 +2,7 @@
 
 import { LockKeyhole } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { Logo } from "@/components/shell";
+import { Mark } from "@/components/logo";
 import { Button, ErrorBox, TextField } from "@/components/ui";
 import { auth, errorText } from "@/lib/api";
 
@@ -43,8 +43,11 @@ export default function LoginPage() {
 			<title>Entrar · Whallet</title>
 			<div className="w-full max-w-sm animate-rise">
 				<div className="mb-8 flex flex-col items-center text-center">
-					<Logo className="scale-125" />
-					<p className="mt-4 text-sm text-mute">Suas finanças PF + PJ num lugar só.</p>
+					<Mark className="size-32" />
+					<p className="-mt-1 text-3xl font-semibold tracking-tight">
+						<span className="text-accent">wh</span>allet
+					</p>
+					<p className="mt-2 text-sm text-mute">Suas finanças PF + PJ num lugar só.</p>
 				</div>
 				<form onSubmit={submit} className="glass space-y-4 rounded-3xl p-5" noValidate>
 					<h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight">

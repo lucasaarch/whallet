@@ -5,11 +5,8 @@ import {
 	type ButtonHTMLAttributes,
 	type InputHTMLAttributes,
 	type ReactNode,
-	type SelectHTMLAttributes,
 	type TextareaHTMLAttributes,
-	useEffect,
 	useId,
-	useState,
 } from "react";
 import { addMonths, brl, monthLong } from "@/lib/format";
 import type { Scope, ScopeFilter } from "@/lib/types";
@@ -260,8 +257,9 @@ export function Load<T>({
 
 // ---------- Ações ----------
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-	variant?: "primary" | "ghost" | "danger" | "soft";
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+	/** `danger` abre o caminho de uma ação destrutiva; `destroy` é o botão que a executa. */
+	variant?: "primary" | "ghost" | "danger" | "destroy" | "soft";
 	size?: "sm" | "md";
 };
 
@@ -272,6 +270,7 @@ export function Button({ variant = "soft", size = "md", className, type = "butto
 		soft: "border border-line bg-white/5 text-ink hover:border-line-strong hover:bg-white/8",
 		ghost: "text-mute hover:bg-white/6 hover:text-ink",
 		danger: "border border-neg/30 bg-neg/10 text-neg hover:bg-neg/18",
+		destroy: "bg-neg font-semibold text-[#1c0009] hover:brightness-110",
 	};
 	return (
 		<button
@@ -304,33 +303,6 @@ export function IconButton({
 			)}
 			{...rest}
 		/>
-	);
-}
-
-/** Pede confirmação no próprio botão: o primeiro toque arma, o segundo executa. */
-export function ConfirmButton({
-	children,
-	confirm = "Confirmar?",
-	onConfirm,
-	...rest
-}: Omit<ButtonProps, "onClick"> & { confirm?: string; onConfirm: () => void }) {
-	const [armed, setArmed] = useState(false);
-	useEffect(() => {
-		if (!armed) return;
-		const timer = setTimeout(() => setArmed(false), 4000);
-		return () => clearTimeout(timer);
-	}, [armed]);
-	return (
-		<Button
-			variant="danger"
-			{...rest}
-			onClick={() => {
-				if (armed) onConfirm();
-				setArmed(!armed);
-			}}
-		>
-			{armed ? confirm : children}
-		</Button>
 	);
 }
 
@@ -409,31 +381,41 @@ export function MonthNav({ month, onChange, max }: { month: string; onChange: (m
 
 // ---------- Campos ----------
 
-function FieldShell({
+/** Rótulo + controle + dica. Com `labelId` o rótulo é só texto (o controle aponta para ele com aria-labelledby). */
+export function FieldShell({
 	id,
 	label,
 	hint,
 	children,
 	className,
+	labelId,
 }: {
 	id: string;
 	label: string;
 	hint?: ReactNode;
 	children: ReactNode;
 	className?: string;
+	labelId?: string;
 }) {
+	const text = "mb-1.5 block text-xs font-medium text-mute";
 	return (
 		<div className={cx("min-w-0", className)}>
-			<label htmlFor={id} className="mb-1.5 block text-xs font-medium text-mute">
-				{label}
-			</label>
+			{labelId ? (
+				<span id={labelId} className={text}>
+					{label}
+				</span>
+			) : (
+				<label htmlFor={id} className={text}>
+					{label}
+				</label>
+			)}
 			{children}
 			{hint && <p className="mt-1 text-xs text-dim">{hint}</p>}
 		</div>
 	);
 }
 
-type FieldBase = { label: string; hint?: ReactNode; wrap?: string };
+export type FieldBase = { label: string; hint?: ReactNode; wrap?: string };
 
 export function TextField({
 	label,
@@ -485,24 +467,6 @@ export function MoneyField({
 	);
 }
 
-export function SelectField({
-	label,
-	hint,
-	wrap,
-	onValue,
-	children,
-	...rest
-}: FieldBase & SelectHTMLAttributes<HTMLSelectElement> & { onValue?: (value: string) => void }) {
-	const id = useId();
-	return (
-		<FieldShell id={id} label={label} hint={hint} className={wrap}>
-			<select id={id} className="field pr-8" onChange={(e) => onValue?.(e.target.value)} {...rest}>
-				{children}
-			</select>
-		</FieldShell>
-	);
-}
-
 export function TextAreaField({
 	label,
 	hint,
@@ -537,28 +501,33 @@ export function Toggle({
 }) {
 	const id = useId();
 	return (
-		<label
-			htmlFor={id}
-			className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white/3 px-3 py-2.5"
+		<button
+			type="button"
+			role="switch"
+			aria-checked={checked}
+			aria-labelledby={`${id}-label`}
+			aria-describedby={hint ? `${id}-hint` : undefined}
+			onClick={() => onChange(!checked)}
+			className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-white/3 px-3 py-2.5 text-left transition hover:border-line-strong"
 		>
 			<span className="min-w-0">
-				<span className="block text-sm">{label}</span>
-				{hint && <span className="mt-0.5 block text-xs text-dim">{hint}</span>}
+				<span id={`${id}-label`} className="block text-sm">
+					{label}
+				</span>
+				{hint && (
+					<span id={`${id}-hint`} className="mt-0.5 block text-xs text-dim">
+						{hint}
+					</span>
+				)}
 			</span>
-			<input
-				id={id}
-				type="checkbox"
-				role="switch"
-				aria-checked={checked}
-				checked={checked}
-				onChange={(e) => onChange(e.target.checked)}
-				className="peer sr-only"
-			/>
 			<span
 				aria-hidden
-				className="relative h-6 w-10 shrink-0 rounded-full bg-white/12 transition peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4 peer-checked:after:bg-accent-ink"
+				className={cx(
+					"relative h-6 w-10 shrink-0 rounded-full transition after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:transition",
+					checked ? "bg-accent after:translate-x-4 after:bg-accent-ink" : "bg-white/12 after:bg-white",
+				)}
 			/>
-		</label>
+		</button>
 	);
 }
 

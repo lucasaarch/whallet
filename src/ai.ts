@@ -6,7 +6,6 @@ export type Ai = {
 	model: string;
 	/** Resposta em JSON que segue o schema. */
 	json<T>(opts: { system: string; user: Content; name: string; schema: object }): Promise<T>;
-	text(opts: { system: string; user: Content }): Promise<string>;
 };
 
 /** Grok (xAI) pela API de chat compatível com OpenAI. */
@@ -49,13 +48,6 @@ export function createGrok(opts: { apiKey: string; model?: string; baseUrl?: str
 			});
 			return JSON.parse(content) as T;
 		},
-		text: ({ system, user }) =>
-			call({
-				messages: [
-					{ role: "system", content: system },
-					{ role: "user", content: user },
-				],
-			}),
 	};
 }
 

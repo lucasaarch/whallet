@@ -2,13 +2,14 @@
 
 import { ArrowDownLeft, ArrowUpRight, Plus, Repeat, Zap } from "lucide-react";
 import { useState } from "react";
+import { ConfirmButton } from "@/components/confirm";
+import { dayOptions, MonthField, SelectField } from "@/components/picker";
 import { Sheet, SheetForm } from "@/components/sheet";
-import { CategorySelect, OriginSelect, originRef } from "@/components/tx-form";
+import { CategorySelect, NATURES, OriginSelect, originRef } from "@/components/tx-form";
 import {
 	Badge,
 	Button,
 	Card,
-	ConfirmButton,
 	Empty,
 	Load,
 	Money,
@@ -17,7 +18,6 @@ import {
 	Row,
 	Rows,
 	Segmented,
-	SelectField,
 	Stat,
 	TextAreaField,
 	TextField,
@@ -28,7 +28,12 @@ import { currentMonth, moneyText, monthLabel, monthName, parseMoney } from "@/li
 import { useApi, useStore, useSubmit } from "@/lib/store";
 import type { Recurring, Tx } from "@/lib/types";
 
-const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
+const DAYS = dayOptions();
+const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: monthName(i + 1) }));
+const FREQUENCIES = [
+	{ value: "monthly", label: "Mensal" },
+	{ value: "yearly", label: "Anual" },
+];
 const TYPES = [
 	{ value: "expense", label: "Despesa" },
 	{ value: "income", label: "Receita" },
@@ -120,7 +125,16 @@ function RecurringForm({ item, onDone }: { item: Recurring | null; onDone: () =>
 			error={submit.error}
 			extra={
 				item && (
-					<ConfirmButton onConfirm={remove} disabled={submit.busy} confirm="Apagar mesmo?">
+					<ConfirmButton
+						onConfirm={remove}
+						disabled={submit.busy}
+						title="Apagar recorrência?"
+						message={
+							deletePending
+								? `"${item.description}" para de gerar lançamentos e os pendentes criados por ela também são apagados.`
+								: `"${item.description}" para de gerar lançamentos. Os que já existem ficam.`
+						}
+					>
 						Apagar
 					</ConfirmButton>
 				)
@@ -147,11 +161,12 @@ function RecurringForm({ item, onDone }: { item: Recurring | null; onDone: () =>
 					onValue={(v) => set("amount", v)}
 					data-autofocus={item ? undefined : true}
 				/>
-				<SelectField label="Dia do mês" value={form.day_of_month} onValue={(v) => set("day_of_month", v)}>
-					{DAYS.map((d) => (
-						<option key={d}>{d}</option>
-					))}
-				</SelectField>
+				<SelectField
+					label="Dia do mês"
+					value={form.day_of_month}
+					onValue={(v) => set("day_of_month", v)}
+					options={DAYS}
+				/>
 			</div>
 			<TextField
 				label="Descrição"
@@ -168,43 +183,32 @@ function RecurringForm({ item, onDone }: { item: Recurring | null; onDone: () =>
 							label="Frequência"
 							value={form.frequency}
 							onValue={(v) => set("frequency", v as "monthly" | "yearly")}
-						>
-							<option value="monthly">Mensal</option>
-							<option value="yearly">Anual</option>
-						</SelectField>
+							options={FREQUENCIES}
+						/>
 						{form.frequency === "yearly" ? (
-							<SelectField label="Mês" value={form.month_of_year} onValue={(v) => set("month_of_year", v)}>
-								{Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-									<option key={m} value={m}>
-										{monthName(m)}
-									</option>
-								))}
-							</SelectField>
-						) : (
-							<TextField
-								label="Começa em"
-								type="month"
-								value={form.start_month}
-								onValue={(v) => set("start_month", v)}
+							<SelectField
+								label="Mês"
+								value={form.month_of_year}
+								onValue={(v) => set("month_of_year", v)}
+								options={MONTHS}
 							/>
+						) : (
+							<MonthField label="Começa em" value={form.start_month} onValue={(v) => set("start_month", v)} />
 						)}
 					</div>
 				</>
 			)}
 			<div className="grid grid-cols-2 gap-3">
 				<CategorySelect kind={form.type} value={form.category} onValue={(v) => set("category", v)} />
-				<SelectField label="Natureza" value={form.nature} onValue={(v) => set("nature", v)}>
-					<option value="fixed">Fixo</option>
-					<option value="variable">Variável</option>
-				</SelectField>
+				<SelectField label="Natureza" value={form.nature} onValue={(v) => set("nature", v)} options={NATURES} />
 			</div>
 			<div className="grid grid-cols-2 gap-3">
-				<TextField
+				<MonthField
 					label="Termina em"
-					type="month"
 					value={form.end_month}
 					onValue={(v) => set("end_month", v)}
-					hint="Vazio = sem fim"
+					placeholder="Sem fim"
+					clearable
 				/>
 				<TextField
 					label={form.type === "income" ? "Cliente ou pagador" : "Estabelecimento"}
@@ -255,7 +259,7 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
 				Cria os lançamentos pendentes das recorrências ativas no mês escolhido. O mês atual já é gerado sozinho e nada é
 				duplicado.
 			</p>
-			<TextField label="Mês" type="month" value={month} onValue={setMonth} />
+			<MonthField label="Mês" value={month} onValue={setMonth} />
 		</SheetForm>
 	);
 }

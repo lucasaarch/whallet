@@ -2,21 +2,9 @@
 
 import { Building2, CreditCard, Download, Eye, Landmark, Link2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import {
-	Badge,
-	Button,
-	Card,
-	ConfirmButton,
-	cx,
-	Empty,
-	ErrorBox,
-	Load,
-	Money,
-	Notice,
-	PageHeader,
-	SelectField,
-	TextField,
-} from "@/components/ui";
+import { ConfirmButton } from "@/components/confirm";
+import { DateField, SelectField } from "@/components/picker";
+import { Badge, Button, Card, cx, Empty, ErrorBox, Load, Money, Notice, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { brl, dateBr, dateTimeBr, dayLabel, monthLabel, today } from "@/lib/format";
 import { useApi, useStore, useSubmit } from "@/lib/store";
@@ -157,22 +145,30 @@ function AccountBlock({
 					{account.warnings.map((warning) => (
 						<Notice key={warning}>{warning}</Notice>
 					))}
-					<ConfirmButton size="sm" confirm="Desvincular mesmo?" onConfirm={unlink} disabled={submit.busy}>
+					<ConfirmButton
+						size="sm"
+						title="Desvincular esta conta?"
+						message="Os lançamentos já importados ficam. Ao vincular de novo, a linha de base é refeita."
+						confirm="Desvincular"
+						onConfirm={unlink}
+						disabled={submit.busy}
+					>
 						Desvincular
 					</ConfirmButton>
 				</>
 			) : options.length ? (
 				<>
 					<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:items-end">
-						<SelectField label={card ? "Cartão do Whallet" : "Conta do Whallet"} value={target} onValue={setPicked}>
-							<option value="">Escolha…</option>
-							{options.map((option) => (
-								<option key={option.id} value={option.id}>
-									{option.name} ({option.scope.toUpperCase()})
-								</option>
-							))}
-						</SelectField>
-						<TextField label="Trazer desde (opcional)" type="date" max={today()} value={from} onValue={setFrom} />
+						<SelectField
+							label={card ? "Cartão do Whallet" : "Conta do Whallet"}
+							value={target}
+							onValue={setPicked}
+							options={options.map((option) => ({
+								value: String(option.id),
+								label: `${option.name} (${option.scope.toUpperCase()})`,
+							}))}
+						/>
+						<DateField label="Trazer desde (opcional)" clearable value={from} onValue={setFrom} />
 						<Button variant="primary" onClick={save} disabled={submit.busy}>
 							<Link2 className="size-4" aria-hidden /> Vincular
 						</Button>
@@ -483,7 +479,9 @@ function Connected({ status }: { status: BankStatus }) {
 					{sync?.dry_run && (
 						<ConfirmButton
 							variant="primary"
-							confirm="Confirmar: gravar no Whallet?"
+							title="Gravar no Whallet?"
+							message="Os lançamentos da prévia entram no Whallet. O que ficou em revisão não é gravado."
+							confirm="Importar"
 							onConfirm={() => run(false)}
 							disabled={submit.busy}
 						>

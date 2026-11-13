@@ -10,7 +10,8 @@ para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio ba
 - Patrimônio: investimentos, bens, participação, valores a receber e dívidas, com histórico de valor.
 - Relatórios: resumo do mês, evolução por categoria, DRE (PF, PJ, consolidado), projeção de caixa, patrimônio
   líquido e plano de reserva de emergência.
-- IA (Grok, xAI): lê comprovantes (imagem ou texto) e lança; revisa a reserva do mês; responde perguntas livres.
+- IA (Grok, xAI): lê comprovantes (imagem ou texto) e revisa a reserva do mês. Não há chat: a IA só entra nesses
+  dois pontos.
 - Banco (Open Finance, via Pluggy), opcional: traz os lançamentos novos do banco, casando com o que já foi lançado
   à mão.
 
@@ -28,7 +29,7 @@ node --env-file=.env src/index.ts
 | Variável        | Uso                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `API_TOKEN`     | Obrigatório (16+ caracteres). `Authorization: Bearer <token>` em `/mcp` e `/api`.                               |
-| `XAI_API_KEY`   | Liga a IA (Grok). Sem ela, tudo funciona menos `read_receipt`, `ask_advisor` e a parte de IA do `reserve_plan`. |
+| `XAI_API_KEY`   | Liga a IA (Grok, da xAI). Sem ela, tudo funciona, menos o `read_receipt` e a revisão pela IA do `reserve_plan`. |
 | `XAI_MODEL`     | Padrão `grok-4.7`.                                                                                              |
 | `DATABASE_PATH` | Padrão `./data/whallet.db` (no Docker, `/data/whallet.db` — monte um volume).                                   |
 | `PORT`          | Padrão `8080`.                                                                                                  |
@@ -82,7 +83,15 @@ boa no desktop.
   por IP.
 - **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
   metas), Banco (conexões, vínculos, pré-visualização e importação), Relatórios (resumo, DRE, tendências,
-  projeção, patrimônio), Assistente (pergunta à IA e leitura de comprovante) e Configurações.
+  projeção, patrimônio) e Configurações. O formulário de novo
+  lançamento tem "Ler comprovante": a IA preenche os campos e você confere antes de salvar.
+- **Instalável (PWA)**: `web/public/manifest.webmanifest` e o service worker `web/public/sw.js` (registrado só no
+  build, não no `next dev`). O cache guarda apenas a casca: arquivos de `/_next/static` e o HTML das telas já
+  abertas; `/api`, `/auth`, `/mcp`, `/webhooks` e `/health` vão sempre à rede. Sem conexão, a tela já visitada abre
+  com um aviso e as outras caem em `offline.html`. Mudou o `sw.js`? Troque o sufixo `-v1` dos caches.
+- **Logo e ícones**: `web/public/logo.svg` (neon) e `icon.svg` (favicon). Os PNGs do PWA saem deles com
+  `node scripts/icons.mjs` em `web/` (precisa de `@resvg/resvg-js`, que não é dependência: veja o cabeçalho do
+  script) e ficam commitados.
 
 Desenvolver a UI com recarga automática (a API precisa estar no ar, com `UI_PASSWORD` definida):
 
@@ -110,7 +119,7 @@ há proxy, é tudo o mesmo servidor. A imagem Docker já faz o build da UI (est�
 | Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`,         |
 |              | `month_leftover`, `upcoming_bills`                                                                       |
 | Metas        | `list_goals`, `upsert_goal`, `delete_goal`                                                               |
-| IA           | `read_receipt`, `ask_advisor`                                                                            |
+| IA           | `read_receipt`                                                                                           |
 | Banco        | `bank_status`, `link_bank_account`, `sync_bank`                                                          |
 | Config       | `get_settings`, `update_settings`                                                                        |
 

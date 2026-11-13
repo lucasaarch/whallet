@@ -2,18 +2,9 @@
 
 import { LogOut } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { SelectField } from "@/components/picker";
 import { signOut } from "@/components/shell";
-import {
-	Button,
-	Card,
-	ErrorBox,
-	Load,
-	MoneyField,
-	PageHeader,
-	SelectField,
-	TextAreaField,
-	TextField,
-} from "@/components/ui";
+import { Button, Card, ErrorBox, Load, MoneyField, PageHeader, TextAreaField, TextField } from "@/components/ui";
 import { api, changes } from "@/lib/api";
 import { moneyText, num, parseMoney } from "@/lib/format";
 import { useApi, useStore, useSubmit } from "@/lib/store";
@@ -81,11 +72,12 @@ function SettingsForm({ settings }: { settings: Settings }) {
 						label="Como calcular a meta"
 						value={form.reserve_target_mode}
 						onValue={(v) => set("reserve_target_mode", v)}
-					>
-						<option value="expenses">Média de gastos × meses</option>
-						<option value="income">Média de receitas × meses</option>
-						<option value="fixed">Valor fixo</option>
-					</SelectField>
+						options={[
+							{ value: "expenses", label: "Média de gastos × meses" },
+							{ value: "income", label: "Média de receitas × meses" },
+							{ value: "fixed", label: "Valor fixo" },
+						]}
+					/>
 					{form.reserve_target_mode === "fixed" ? (
 						<MoneyField
 							label="Meta fixa da reserva"
@@ -126,13 +118,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
 			</Card>
 			<Card title="Contexto para a IA">
 				<TextAreaField
-					label="O que o assistente deve saber sobre você"
+					label="O que a IA deve saber sobre você"
 					rows={5}
 					maxLength={4000}
 					value={form.notes_for_ai}
 					onValue={(v) => set("notes_for_ai", v)}
 					placeholder="Ex.: sou PJ no Simples, pago escola das crianças em janeiro, quero trocar de carro em 2027"
-					hint="Usado nas respostas do assistente e na recomendação da reserva"
+					hint="Usado na recomendação da reserva (Planejamento)"
 				/>
 			</Card>
 			{submit.error && <ErrorBox message={submit.error} />}

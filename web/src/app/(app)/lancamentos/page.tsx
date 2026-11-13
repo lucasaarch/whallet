@@ -2,6 +2,7 @@
 
 import { ArrowLeftRight, Check, Plus, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
+import { SelectField } from "@/components/picker";
 import { EditTxSheet, OriginSelect, originRef, TransferSheet } from "@/components/tx-form";
 import {
 	Badge,
@@ -15,13 +16,17 @@ import {
 	MonthNav,
 	PageHeader,
 	ScopeSwitch,
-	SelectField,
 } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { currentMonth, dayLong } from "@/lib/format";
 import { useApi, useStore } from "@/lib/store";
 import type { ScopeFilter, Tx } from "@/lib/types";
 
+const STATUSES = [
+	{ value: "", label: "Todas" },
+	{ value: "paid", label: "Pago / recebido" },
+	{ value: "pending", label: "Pendente" },
+];
 const signed = (tx: Tx) => (tx.type === "income" || tx.type === "transfer_in" ? tx.amount : -tx.amount);
 
 export default function TransactionsPage() {
@@ -106,20 +111,17 @@ export default function TransactionsPage() {
 				</div>
 				<div className={cx("gap-3 sm:grid-cols-3", filters ? "grid" : "hidden lg:grid")}>
 					<OriginSelect value={origin} onValue={setOrigin} empty="Todas as contas e cartões" />
-					<SelectField label="Categoria" value={category} onValue={setCategory}>
-						<option value="">Todas as categorias</option>
-						<option value="none">Sem categoria</option>
-						{names.map((name) => (
-							<option key={name} value={name}>
-								{name}
-							</option>
-						))}
-					</SelectField>
-					<SelectField label="Situação" value={status} onValue={setStatus}>
-						<option value="">Todas</option>
-						<option value="paid">Pago / recebido</option>
-						<option value="pending">Pendente</option>
-					</SelectField>
+					<SelectField
+						label="Categoria"
+						value={category}
+						onValue={setCategory}
+						options={[
+							{ value: "", label: "Todas as categorias" },
+							{ value: "none", label: "Sem categoria" },
+							...names.map((name) => ({ value: name, label: name })),
+						]}
+					/>
+					<SelectField label="Situação" value={status} onValue={setStatus} options={STATUSES} />
 				</div>
 			</div>
 

@@ -28,11 +28,11 @@ Valores entram e saem em reais; datas AAAA-MM-DD; meses AAAA-MM.
 - Pagou a fatura: pay_card_invoice (não lance a fatura como despesa).
 - Comprovante: read_receipt (com save=true e account/card já lança).
 - Banco (Open Finance): bank_status mostra as contas e os vínculos. Ao vincular (link_bank_account), o que o banco já tem vira linha de base e não é importado; sync_bank só traz o que aparecer depois. Rode primeiro com dry_run (padrão), mostre a prévia e só grave com dry_run=false quando o dono confirmar. O que vier em needs_review é decisão dele.
-- Relatórios: monthly_summary, spending_trends, dre, cashflow_projection, net_worth, reserve_plan, ask_advisor.
+- Relatórios: monthly_summary, spending_trends, dre, cashflow_projection, net_worth, reserve_plan.
 Se não souber a conta, o cartão ou se é PF/PJ, pergunte ao dono antes de lançar.`;
 
 /** Ações que falam com serviços de fora (Grok, Pluggy). */
-const OPEN_WORLD = new Set(["read_receipt", "ask_advisor", "bank_status", "link_bank_account", "sync_bank"]);
+const OPEN_WORLD = new Set(["read_receipt", "bank_status", "link_bank_account", "sync_bank"]);
 
 export async function runAction(ctx: Ctx, action: Action, input: unknown) {
 	return action.run(ctx, action.input.parse(input ?? {}));
@@ -112,7 +112,7 @@ function clientIp(c: Context): string {
 
 const RESERVED = /^\/(api|mcp|auth|health)(\/|$)/;
 const CSP =
-	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+	"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 function htmlHeaders(c: Context) {
 	c.header("Cache-Control", "no-cache");

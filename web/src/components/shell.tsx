@@ -14,7 +14,6 @@ import {
 	Plus,
 	Repeat,
 	Settings,
-	Sparkles,
 	Target,
 	TriangleAlert,
 } from "lucide-react";
@@ -23,6 +22,8 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { auth } from "@/lib/api";
 import { StoreProvider, useStore } from "@/lib/store";
+import { Logo } from "./logo";
+import { OfflineBanner } from "./pwa";
 import { Sheet, SheetBody } from "./sheet";
 import { NewTxSheet } from "./tx-form";
 import { cx, Skeleton } from "./ui";
@@ -40,33 +41,10 @@ const SECONDARY: NavItem[] = [
 	{ href: "/banco/", label: "Banco", icon: Building2 },
 	{ href: "/recorrencias/", label: "Recorrências", icon: Repeat },
 	{ href: "/relatorios/", label: "Relatórios", icon: ChartColumn },
-	{ href: "/assistente/", label: "Assistente", icon: Sparkles },
 	{ href: "/configuracoes/", label: "Configurações", icon: Settings },
 ];
 
 const clean = (path: string) => path.replace(/\/+$/, "") || "/";
-
-export function Logo({ className }: { className?: string }) {
-	return (
-		<span className={cx("inline-flex items-center gap-2 font-semibold tracking-tight", className)}>
-			<span className="glow grid size-7 place-items-center rounded-lg bg-accent text-accent-ink" aria-hidden>
-				<svg
-					viewBox="0 0 24 24"
-					className="size-4"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2.6"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M3 7l4 11 5-9 5 9 4-11" />
-				</svg>
-			</span>
-			<span className="text-lg">whallet</span>
-		</span>
-	);
-}
 
 export async function signOut() {
 	await auth.logout().catch(() => null);
@@ -78,7 +56,7 @@ function Toast() {
 	return (
 		<div
 			aria-live="polite"
-			className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 lg:bottom-6 lg:justify-end lg:px-6"
+			className="pointer-events-none fixed inset-x-0 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-6 lg:justify-end lg:px-6"
 		>
 			{toast && (
 				<div
@@ -112,7 +90,7 @@ function Frame({ children }: { children: ReactNode }) {
 		<div className="lg:pl-64">
 			{/* Desktop: barra lateral */}
 			<aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-bg/70 px-4 py-5 backdrop-blur-xl lg:flex">
-				<Link href="/" className="rounded-lg px-2" aria-label="Whallet, início">
+				<Link href="/" className="self-start rounded-lg px-1" aria-label="Whallet, início">
 					<Logo />
 				</Link>
 				<button
@@ -138,30 +116,25 @@ function Frame({ children }: { children: ReactNode }) {
 						</Link>
 					))}
 				</nav>
-				<div className="flex items-center justify-between gap-2 border-t border-line pt-4">
-					<div className="min-w-0 px-2">
-						<p className="text-[10px] uppercase tracking-[0.14em] text-dim">Sessão</p>
-						<p className="truncate text-sm">{store.username}</p>
-					</div>
-					<button
-						type="button"
-						onClick={signOut}
-						className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-mute transition hover:bg-white/6 hover:text-ink"
-					>
-						<LogOut className="size-4" aria-hidden /> Sair
-					</button>
-				</div>
+				<button
+					type="button"
+					onClick={signOut}
+					className="flex h-10 items-center gap-3 rounded-xl border-t border-line px-3 text-sm text-mute transition hover:bg-white/4 hover:text-ink"
+				>
+					<LogOut className="size-[18px]" aria-hidden /> Sair
+				</button>
 			</aside>
 
-			{/* Celular: topo */}
-			<header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/75 px-4 backdrop-blur-xl lg:hidden">
-				<Link href="/" aria-label="Whallet, início">
-					<Logo />
-				</Link>
-				<span className="rounded-full border border-line px-2.5 py-1 text-[11px] text-mute">{store.username}</span>
-			</header>
+			{/* Celular: sem barra no topo; só um véu atrás do relógio quando o app roda instalado. */}
+			<div
+				className="fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-bg/80 backdrop-blur-xl lg:hidden"
+				aria-hidden
+			/>
 
-			<main className="mx-auto w-full max-w-7xl px-4 pb-32 pt-5 lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
+			<main className="mx-auto w-full max-w-7xl pb-[calc(8rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[calc(1.25rem+env(safe-area-inset-top))] lg:px-8 lg:pb-12 lg:pt-8">
+				<OfflineBanner />
+				{children}
+			</main>
 
 			{/* Celular: botão flutuante e barra inferior */}
 			<button
@@ -225,7 +198,7 @@ function Frame({ children }: { children: ReactNode }) {
 						<button
 							type="button"
 							onClick={signOut}
-							className="flex items-center gap-3 rounded-2xl border border-line bg-white/3 px-3 py-3.5 text-sm text-neg transition active:scale-[0.98]"
+							className="col-span-2 flex items-center justify-center gap-3 rounded-2xl border border-line bg-white/3 px-3 py-3.5 text-sm text-neg transition active:scale-[0.98]"
 						>
 							<LogOut className="size-5" aria-hidden /> Sair
 						</button>

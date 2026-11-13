@@ -60,6 +60,31 @@ export function addMonths(month: string, n: number): string {
 	return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
+export function addDays(date: string, n: number): string {
+	const d = new Date(`${date}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + n);
+	return d.toISOString().slice(0, 10);
+}
+
+/** Mesmo dia em outro mês; dia 31 num mês de 30 vira o último dia. */
+export function addMonthsToDate(date: string, n: number): string {
+	const month = addMonths(date.slice(0, 7), n);
+	const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+	return `${month}-${String(Math.min(Number(date.slice(8, 10)), last)).padStart(2, "0")}`;
+}
+
+/** As 6 semanas (segunda a domingo) que cobrem o mês, para o calendário. */
+export function calendarWeeks(month: string): string[][] {
+	const first = `${month}-01`;
+	const weekday = new Date(`${first}T12:00:00Z`).getUTCDay();
+	const start = addDays(first, -((weekday + 6) % 7));
+	return Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(start, w * 7 + d)));
+}
+
+/** "2026-11-13" → "13 de novembro de 2026" */
+export const dateLong = (date: string) =>
+	`${Number(date.slice(8, 10))} de ${MONTHS_LONG[Number(date.slice(5, 7)) - 1].toLowerCase()} de ${date.slice(0, 4)}`;
+
 /** Lê "1.234,56", "1234,56" ou "1234.56". Devolve null se não for número. */
 export function parseMoney(text: string): number | null {
 	const clean = text.replace(/[R$\s]/g, "");

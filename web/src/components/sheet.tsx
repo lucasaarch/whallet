@@ -1,12 +1,42 @@
 "use client";
 
 import { X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Button, cx, ErrorBox, IconButton } from "./ui";
 
 /**
+ * <dialog> modal controlado por `open`: foco preso e Esc são do navegador; toque fora do painel fecha.
+ * Ao abrir, o foco vai para `[data-autofocus]` ou para o painel; ao fechar, volta para quem abriu.
+ * Serve para folhas, seletores e confirmações, inclusive um dentro do outro.
+ */
+export function useModal(open: boolean, onClose: () => void) {
+	const dialog = useRef<HTMLDialogElement>(null);
+	const panel = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const el = dialog.current;
+		if (!el) return;
+		if (open && !el.open) {
+			el.showModal();
+			(el.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current)?.focus();
+		}
+		if (!open && el.open) el.close();
+	}, [open]);
+	useEffect(() => {
+		const el = dialog.current;
+		if (!el) return;
+		// composedPath e não contains: o alvo pode já ter saído da página (um seletor aninhado que fechou no mesmo clique).
+		const outside = (event: MouseEvent) => {
+			if (panel.current && !event.composedPath().includes(panel.current)) onClose();
+		};
+		el.addEventListener("click", outside);
+		return () => el.removeEventListener("click", outside);
+	}, [onClose]);
+	return { dialog, panel };
+}
+
+/**
  * Folha: sobe de baixo no celular e vira diálogo central no desktop.
- * Usa <dialog> nativo (foco preso, Esc fecha). O conteúdo só existe enquanto está aberta.
+ * O conteúdo só existe enquanto está aberta.
  */
 export function Sheet({
 	open,
@@ -21,33 +51,13 @@ export function Sheet({
 	children: ReactNode;
 	wide?: boolean;
 }) {
-	const ref = useRef<HTMLDialogElement>(null);
-	const panel = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		const dialog = ref.current;
-		if (!dialog) return;
-		if (open && !dialog.open) {
-			dialog.showModal();
-			// Foco no campo principal, se houver; senão no painel (não no botão de fechar).
-			(dialog.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current)?.focus();
-		}
-		if (!open && dialog.open) dialog.close();
-	}, [open]);
-	// Toque fora do painel fecha.
-	useEffect(() => {
-		const dialog = ref.current;
-		if (!dialog) return;
-		const outside = (event: MouseEvent) => {
-			if (panel.current && !panel.current.contains(event.target as Node)) onClose();
-		};
-		dialog.addEventListener("click", outside);
-		return () => dialog.removeEventListener("click", outside);
-	}, [onClose]);
+	const { dialog, panel } = useModal(open, onClose);
 
 	return (
 		<dialog
-			ref={ref}
-			onClose={onClose}
+			ref={dialog}
+			// O `close` de um seletor ou confirmação aberto aqui dentro também chega; só o da própria folha vale.
+			onClose={(event) => event.target === event.currentTarget && onClose()}
 			aria-label={title}
 			className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden bg-transparent p-0"
 		>
@@ -99,7 +109,7 @@ export function SheetForm({
 	return (
 		<form onSubmit={handle} className="flex min-h-0 flex-1 flex-col" noValidate>
 			<div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-3">{children}</div>
-			<div className="safe-bottom shrink-0 space-y-3 border-t border-line px-5 pt-3 lg:pb-4">
+			<div className="sheet-bottom shrink-0 space-y-3 border-t border-line px-5 pt-3">
 				{error && <ErrorBox message={error} />}
 				<div className="flex items-center gap-2">
 					{extra}
@@ -113,7 +123,5 @@ export function SheetForm({
 }
 
 export const SheetBody = ({ children }: { children: ReactNode }) => (
-	<div className="safe-bottom min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pt-3 lg:pb-5">
-		{children}
-	</div>
+	<div className="sheet-bottom min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pt-3">{children}</div>
 );
