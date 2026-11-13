@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+
+process.env.WHALLET_TODAY = "2026-11-13";
+
+const { actions } = await import("../src/actions.ts");
+const { openDb } = await import("../src/db.ts");
+const { runAction } = await import("../src/server.ts");
+const { invoiceMonth } = await import("../src/util.ts");
+
+type Ctx = Parameters<typeof runAction>[0];
+let ctx: Ctx;
+// biome-ignore lint/suspicious/noExplicitAny: resultado JSON livre nos testes
+type Json = any;
+const call = async (name: string, input: Record<string, unknown> = {}): Promise<Json> => {
+	const action = actions.find((a) => a.name === name);
+	assert.ok(action, `ação ${name}`);
+	return runAction(ctx, action, input);
+};
+
+beforeEach(async () => {
+	ctx = { db: openDb(":memory:"), ai: null };
+	await call("create_account", {
+		name: "Inter PJ",
+		scope: "pj",
+		initial_balance: 10000,
+	});
+	await call("create_account", {
+		name: "Nubank PF",
+		scope: "pf",
+		initial_balance: 1000,
+	});
+	await call("create_account", {
+		name: "Reserva",
+		scope: "pf",
+		kind: "savings",
+		initial_balance: 3000,
+		is_reserve: true,
+	});
+	await call("create_card", {
+		name: "Roxinho",
+		scope: "pf",
+		closing_day: 5,
+		due_day: 12,
+		payment_account: "Nubank PF",
+	});
+});
+
+describe("fatura do cartão", () => {
+	test("compra no dia do fechamento vai para a fatura seguinte", () => {
+		assert.equal(invoiceMonth("2026-11-04", 5, 12), "2026-11");
+		assert.equal(invoiceMonth("2026-11-05", 5, 12), "2026-12");
+		// vencimento antes do fechamento: vence no mês seguinte ao fechamento
+		assert.equal(invoiceMonth("2026-11-20", 25, 5), "2026-12");
+		assert.equal(invoiceMonth("2026-11-25", 25, 5), "2027-01");
+		// fechamento dia 31 em fevereiro fecha no último dia
+		assert.equal(invoiceMonth("2027-02-28", 31, 10), "2027-04");
+	});
+
+	test("parcelado divide o valor e cai em faturas seguidas", async () => {
+		const rows = await call("create_transaction", {
+			type: "expense",
+			amount: 100,
+			date: "2026-11-10",
+			card: "Roxinho",
+			installments: 3,
+			description: "Fone",
+			category: "Equipamentos",
+		});
+		assert.deepEqual(
+			rows.map((r: { amount: number }) => r.amount),
+			[33.34, 33.33, 33.33],
+		);
+		assert.deepEqual(
+			rows.map((r: { invoice_month: string }) => r.invoice_month),
+			["2026-12", "2027-01", "2027-02"],
+		);
+		assert.deepEqual(
+			rows.map((r: { date: string }) => r.date),
+			["2026-11-10", "2026-12-10", "2027-01-10"],
+		);
+	});
+
+	test("pagar a fatura tira da conta sem contar despesa de novo", async () => {
+		await call("create_transaction", {
+			type: "expense",
+			amount: 250,
+			date: "2026-11-01",
+			card: "Roxinho",
+			description: "Mercado",
+			category: "Mercado",
+		});
+		let [inv] = await call("get_card_invoices", {
+			card: "Roxinho",
+			month: "2026-11",
+		});
+		assert.equal(inv.remaining, 250);
+		assert.equal(inv.due_date, "2026-11-12");
+		const pf = () => call("list_accounts").then((a) => a.find((x: { name: string }) => x.name === "Nubank PF"));
+		assert.equal((await pf()).balance, 1000);
+		await call("pay_card_invoice", { card: "Roxinho", month: "2026-11" });
+		[inv] = await call("get_card_invoices", {
+			card: "Roxinho",
+			month: "2026-11",
+		});
+		assert.equal(inv.status, "paid");
+		assert.equal((await pf()).balance, 750);
+		const s = await call("monthly_summary", { month: "2026-11" });
+		assert.equal(s.expenses, 250);
+	});
+});
+
+describe("PF × PJ e DRE", () => {
+	test("pró-labore entra no DRE de cada lado e some no consolidado", async () => {
+		await call("create_transaction", {
+			type: "income",
+			amount: 15000,
+			date: "2026-11-05",
+			account: "Inter PJ",
+			description: "Nota cliente X",
+			category: "Faturamento PJ",
+		});
+		await call("create_transaction", {
+			type: "expense",
+			amount: 900,
+			date: "2026-11-06",
+			account: "Inter PJ",
+			description: "DAS",
+			category: "Impostos",
+		});
+		await call("create_transfer", {
+			from: "Inter PJ",
+			to: "Nubank PF",
+			amount: 3000,
+			date: "2026-11-07",
+			description: "Pró-labore",
+			category: "Pró-labore",
+		});
+		const pj = await call("dre", {
+			from_month: "2026-11",
+			to_month: "2026-11",
+			scope: "pj",
+		});
+		assert.equal(pj.total.gross_revenue, 15000);
+		assert.equal(pj.total.deductions, 900);
+		assert.equal(pj.total.net_result, 14100);
+		assert.equal(pj.total.distributions, 3000);
+		assert.equal(pj.total.retained_result, 11100);
+		const pf = await call("dre", {
+			from_month: "2026-11",
+			to_month: "2026-11",
+			scope: "pf",
+		});
+		assert.equal(pf.total.gross_revenue, 3000);
+		const all = await call("dre", {
+			from_month: "2026-11",
+			to_month: "2026-11",
+		});
+		assert.equal(all.total.gross_revenue, 15000);
+		assert.equal(all.total.distributions, 0);
+		const accounts = await call("list_accounts");
+		assert.equal(accounts.find((a: { name: string }) => a.name === "Inter PJ").balance, 10000 + 15000 - 900 - 3000);
+	});
+
+	test("categoria em transferência só vale entre PJ e PF", async () => {
+		await assert.rejects(
+			call("create_transfer", {
+				from: "Nubank PF",
+				to: "Reserva",
+				amount: 10,
+				category: "Pró-labore",
+			}),
+			/só vale entre PJ e PF/,
+		);
+	});
+
+	test("lançamento sem conta nem cartão é recusado", async () => {
+		await assert.rejects(
+			call("create_transaction", {
+				type: "expense",
+				amount: 10,
+				description: "x",
+			}),
+			/conta/,
+		);
+	});
+});
+
+describe("recorrências, projeção e reserva", () => {
+	test("recorrência gera o pendente do mês uma vez só e entra na projeção", async () => {
+		const res = await call("create_recurring", {
+			type: "expense",
+			amount: 2000,
+			day_of_month: 10,
+			account: "Nubank PF",
+			description: "Aluguel",
+			category: "Moradia",
+		});
+		assert.equal(res.generated_this_month.length, 1);
+		assert.equal(res.generated_this_month[0].status, "pending");
+		assert.equal(res.generated_this_month[0].nature, "fixed");
+		assert.equal((await call("generate_recurring")).length, 0);
+		const p = await call("cashflow_projection", { months: 3 });
+		assert.equal(p.months[0].outflow.known, 2000);
+		assert.equal(p.months[1].outflow.known, 2000);
+		assert.equal(p.months[1].month, "2026-12");
+		// pendente não mexe no saldo até ser pago
+		const acc = () => call("list_accounts").then((a) => a.find((x: { name: string }) => x.name === "Nubank PF"));
+		assert.equal((await acc()).balance, 1000);
+		await call("update_transaction", {
+			id: res.generated_this_month[0].id,
+			status: "paid",
+		});
+		assert.equal((await acc()).balance, -1000);
+	});
+
+	test("assinatura no cartão aparece na fatura certa da projeção", async () => {
+		await call("create_recurring", {
+			type: "expense",
+			amount: 50,
+			day_of_month: 20,
+			card: "Roxinho",
+			description: "Spotify",
+			category: "Assinaturas",
+		});
+		const p = await call("cashflow_projection", { months: 3 });
+		// compra de 20/11 vence em 12/12 (já lançada); a de 20/12 vence em 12/01
+		assert.equal(p.months[1].outflow.card_invoices, 50);
+		assert.equal(p.months[2].outflow.card_invoices, 50);
+	});
+
+	test("reserva: meta pela média de gastos e aporte limitado à sobra", async () => {
+		for (const m of ["2026-08", "2026-09", "2026-10"]) {
+			await call("create_transaction", {
+				type: "expense",
+				amount: 4000,
+				date: `${m}-15`,
+				account: "Nubank PF",
+				description: "Gastos",
+				category: "Outras despesas",
+			});
+		}
+		await call("create_transaction", {
+			type: "income",
+			amount: 10000,
+			date: "2026-11-05",
+			account: "Inter PJ",
+			description: "Nota",
+			category: "Faturamento PJ",
+		});
+		await call("create_transaction", {
+			type: "expense",
+			amount: 6000,
+			date: "2026-11-06",
+			account: "Nubank PF",
+			description: "Gastos",
+		});
+		const plan = await call("reserve_plan", { use_ai: false });
+		assert.equal(plan.avg_monthly_expenses, 4000);
+		assert.equal(plan.target, 24000);
+		assert.equal(plan.current, 3000);
+		assert.equal(plan.gap, 21000);
+		assert.equal(plan.month_surplus, 4000);
+		// max(21000/12 = 1750, 20% de 4000 = 800) = 1750
+		assert.equal(plan.suggested_contribution, 1750);
+		assert.equal(plan.months_to_target, 12);
+	});
+
+	test("patrimônio soma contas e bens e tira dívidas e faturas", async () => {
+		await call("upsert_asset", {
+			name: "Tesouro Selic",
+			kind: "investment",
+			scope: "pf",
+			value: 5000,
+		});
+		await call("upsert_asset", {
+			name: "Financiamento carro",
+			kind: "debt",
+			scope: "pf",
+			value: 2000,
+		});
+		await call("create_transaction", {
+			type: "expense",
+			amount: 100,
+			date: "2026-11-10",
+			card: "Roxinho",
+			description: "Uber",
+			category: "Transporte",
+		});
+		const nw = await call("net_worth");
+		assert.equal(nw.net_worth, 10000 + 1000 + 3000 + 5000 - 2000 - 100);
+		await call("upsert_asset", { name: "tesouro selic", value: 5100 });
+		const hist = await call("get_asset_history", { name: "Tesouro Selic" });
+		assert.equal(hist.length, 2);
+	});
+});
+
+describe("IA", () => {
+	test("read_receipt extrai e lança com a categoria sugerida", async () => {
+		let sent: unknown;
+		ctx.ai = {
+			model: "fake",
+			async json<T>(opts: { user: unknown }) {
+				sent = opts.user;
+				return {
+					type: "expense",
+					date: "2026-11-12",
+					amount: 42.5,
+					description: "Almoço",
+					counterparty: "Restaurante Bom Prato",
+					category: "Alimentação",
+					payment_method: "pix",
+					card_last_digits: null,
+					installments: 1,
+					items: [],
+					confidence: 0.9,
+					notes: null,
+				} as T;
+			},
+			text: async () => "ok",
+		};
+		const res = await call("read_receipt", {
+			image_base64: "AAAA",
+			save: true,
+			account: "Nubank PF",
+		});
+		assert.equal(res.saved[0].amount, 42.5);
+		assert.equal(res.saved[0].category, "Alimentação");
+		assert.equal(res.saved[0].source, "receipt");
+		assert.match(JSON.stringify(sent), /data:image\/jpeg;base64,AAAA/);
+	});
+
+	test("sem XAI_API_KEY a IA responde com erro claro", async () => {
+		await assert.rejects(call("ask_advisor", { question: "posso gastar?" }), /XAI_API_KEY/);
+		const plan = await call("reserve_plan", {});
+		assert.match(plan.ai, /não configurada/);
+	});
+});

@@ -1,0 +1,29 @@
+{
+	"name": "whallet",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "Back-end financeiro pessoal MCP-first (PF + PJ)",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"start": "node src/index.ts",
+		"dev": "node --watch src/index.ts",
+		"test": "node --test test/*.test.ts",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome check .",
+		"format": "biome check --write ."
+	},
+	"dependencies": {
+		"@hono/node-server": "^2.1.8",
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"hono": "^4.13.18",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.7",
+		"@types/node": "^24.19.2",
+		"typescript": "^5.9.3"
+	}
+}
