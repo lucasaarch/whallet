@@ -3,3 +3,7 @@ data/
 *.db
 *.db-*
 .env
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
