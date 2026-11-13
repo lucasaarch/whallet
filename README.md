@@ -22,14 +22,14 @@ cp .env.example .env   # preencha API_TOKEN e XAI_API_KEY
 node --env-file=.env src/index.ts
 ```
 
-| Variável | Uso |
-| --- | --- |
-| `API_TOKEN` | Obrigatório (16+ caracteres). `Authorization: Bearer <token>` em `/mcp` e `/api`. |
-| `XAI_API_KEY` | Liga a IA (Grok). Sem ela, tudo funciona menos `read_receipt`, `ask_advisor` e a parte de IA do `reserve_plan`. |
-| `XAI_MODEL` | Padrão `grok-4.7`. |
-| `DATABASE_PATH` | Padrão `./data/whallet.db` (no Docker, `/data/whallet.db` — monte um volume). |
-| `PORT` | Padrão `8080`. |
-| `WHALLET_TZ` | Fuso para "hoje". Padrão `America/Sao_Paulo`. |
+| Variável        | Uso                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `API_TOKEN`     | Obrigatório (16+ caracteres). `Authorization: Bearer <token>` em `/mcp` e `/api`.                               |
+| `XAI_API_KEY`   | Liga a IA (Grok). Sem ela, tudo funciona menos `read_receipt`, `ask_advisor` e a parte de IA do `reserve_plan`. |
+| `XAI_MODEL`     | Padrão `grok-4.7`.                                                                                              |
+| `DATABASE_PATH` | Padrão `./data/whallet.db` (no Docker, `/data/whallet.db` — monte um volume).                                   |
+| `PORT`          | Padrão `8080`.                                                                                                  |
+| `WHALLET_TZ`    | Fuso para "hoje". Padrão `America/Sao_Paulo`.                                                                   |
 
 ## Conectar a IA (MCP)
 
@@ -39,8 +39,15 @@ node --env-file=.env src/index.ts
 Exemplo para Claude Desktop / Cursor (stdio):
 
 ```json
-{ "mcpServers": { "whallet": { "command": "node", "args": ["/caminho/whallet/src/index.ts", "--stdio"],
-  "env": { "DATABASE_PATH": "/caminho/whallet/data/whallet.db", "XAI_API_KEY": "..." } } } }
+{
+	"mcpServers": {
+		"whallet": {
+			"command": "node",
+			"args": ["/caminho/whallet/src/index.ts", "--stdio"],
+			"env": { "DATABASE_PATH": "/caminho/whallet/data/whallet.db", "XAI_API_KEY": "..." }
+		}
+	}
+}
 ```
 
 O servidor manda instruções no `initialize`; a IA sabe por onde começar (`get_overview`).
@@ -56,18 +63,18 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 
 ## Ferramentas
 
-| Grupo | Ações |
-| --- | --- |
-| Visão geral | `get_overview` |
-| Contas | `list_accounts`, `create_account`, `update_account` |
-| Cartões | `list_cards`, `create_card`, `update_card`, `get_card_invoices`, `pay_card_invoice` |
-| Categorias | `list_categories`, `create_category`, `update_category` |
-| Lançamentos | `create_transaction`, `create_transfer`, `list_transactions`, `update_transaction`, `delete_transaction` |
-| Recorrências | `list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`, `generate_recurring` |
-| Patrimônio | `list_assets`, `upsert_asset`, `get_asset_history`, `delete_asset` |
-| Relatórios | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan` |
-| IA | `read_receipt`, `ask_advisor` |
-| Config | `get_settings`, `update_settings` |
+| Grupo        | Ações                                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| Visão geral  | `get_overview`                                                                                           |
+| Contas       | `list_accounts`, `create_account`, `update_account`                                                      |
+| Cartões      | `list_cards`, `create_card`, `update_card`, `get_card_invoices`, `pay_card_invoice`                      |
+| Categorias   | `list_categories`, `create_category`, `update_category`                                                  |
+| Lançamentos  | `create_transaction`, `create_transfer`, `list_transactions`, `update_transaction`, `delete_transaction` |
+| Recorrências | `list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`, `generate_recurring`       |
+| Patrimônio   | `list_assets`, `upsert_asset`, `get_asset_history`, `delete_asset`                                       |
+| Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`          |
+| IA           | `read_receipt`, `ask_advisor`                                                                            |
+| Config       | `get_settings`, `update_settings`                                                                        |
 
 ## Como as contas funcionam
 
