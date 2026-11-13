@@ -5,7 +5,7 @@ A ideia é usar por uma IA (Claude, Jian, Cursor…) conectada ao servidor MCP; 
 para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio back-end.
 
 - Contas PF e PJ, cartões (meus ou de outra pessoa) com fechamento e vencimento, parcelamento.
-- Receitas e despesas com categoria, fixo × variável, estabelecimento; transferências PJ → PF (pró-labore, lucros).
+- Receitas e despesas com categoria, fixo × variável, estabelecimento; transferências PJ → PF (pró-labore, lucros). Receita na categoria "Reembolso" abate as despesas nos relatórios (não conta como receita).
 - Custos fixos e receitas recorrentes (mensais ou anuais), lançados sozinhos todo mês como pendentes.
 - Patrimônio: investimentos, bens, participação, valores a receber e dívidas, com histórico de valor.
 - Previsão: tudo o que entra e sai em cada mês, item a item (lançamentos, recorrências ainda não lançadas, faturas

@@ -262,7 +262,7 @@ export function ShareBars({
 					<div className="h-1.5 overflow-hidden rounded-full bg-white/8">
 						<div
 							className={cx("h-full rounded-full", colors[tone])}
-							style={{ width: `${(item.value / top) * 100}%` }}
+							style={{ width: `${(Math.max(0, item.value) / top) * 100}%` }}
 						/>
 					</div>
 				</li>

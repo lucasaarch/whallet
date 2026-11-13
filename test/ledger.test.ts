@@ -108,6 +108,27 @@ describe("fatura do cartão", () => {
 		const s = await call("monthly_summary", { month: "2026-11" });
 		assert.equal(s.expenses, 250);
 	});
+
+	test("reembolso abate a despesa em vez de virar receita", async () => {
+		const tx = (type: string, amount: number, description: string, category: string) =>
+			call("create_transaction", { type, amount, date: "2026-11-10", account: "Nubank PF", description, category });
+		await tx("income", 5000, "Salário", "Salário");
+		await tx("expense", 100, "Pizza com amigos", "Alimentação");
+		await tx("income", 60, "Reembolso pizza", "Reembolso");
+		const s = await call("monthly_summary", { month: "2026-11" });
+		assert.equal(s.income, 5000);
+		assert.equal(s.expenses, 40);
+		assert.equal(s.result, 4960);
+		assert.deepEqual(
+			s.expenses_by_category.map((c: { category: string; total: number }) => [c.category, c.total]),
+			[
+				["Alimentação", 100],
+				["Reembolso", -60],
+			],
+		);
+		const d = await call("dre", { from_month: "2026-11", to_month: "2026-11" });
+		assert.equal(d.total.net_result, 4960);
+	});
 });
 
 describe("PF × PJ e DRE", () => {
