@@ -2,7 +2,9 @@
 
 import { Landmark, Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { SelectField, toOptions } from "@/components/picker";
 import { Sheet, SheetForm } from "@/components/sheet";
+import { SCOPES } from "@/components/tx-form";
 import {
 	Badge,
 	Button,
@@ -14,7 +16,6 @@ import {
 	PageHeader,
 	Row,
 	Rows,
-	SelectField,
 	Stat,
 	TextField,
 	Toggle,
@@ -81,17 +82,8 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
 				data-autofocus={account ? undefined : true}
 			/>
 			<div className="grid grid-cols-2 gap-3">
-				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v as Scope)}>
-					<option value="pf">PF</option>
-					<option value="pj">PJ</option>
-				</SelectField>
-				<SelectField label="Tipo" value={form.kind} onValue={(v) => set("kind", v)}>
-					{Object.entries(ACCOUNT_KIND).map(([value, label]) => (
-						<option key={value} value={value}>
-							{label}
-						</option>
-					))}
-				</SelectField>
+				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v as Scope)} options={SCOPES} />
+				<SelectField label="Tipo" value={form.kind} onValue={(v) => set("kind", v)} options={toOptions(ACCOUNT_KIND)} />
 			</div>
 			<TextField
 				label="Instituição"

@@ -1,24 +1,34 @@
 "use client";
 
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Check, ScanLine } from "lucide-react";
+import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { brl, dateBr, moneyText, parseMoney, TX_TYPE, today } from "@/lib/format";
 import { type TxPreset, useStore, useSubmit } from "@/lib/store";
-import type { Tx } from "@/lib/types";
+import type { Receipt, Tx } from "@/lib/types";
+import { ConfirmButton } from "./confirm";
+import { DateField, type Option, SelectField } from "./picker";
 import { Sheet, SheetForm } from "./sheet";
-import { Button, ConfirmButton, MoneyField, Segmented, SelectField, TextAreaField, TextField } from "./ui";
+import { Button, ErrorBox, MoneyField, Notice, Segmented, TextAreaField, TextField } from "./ui";
 
 const TYPES = [
 	{ value: "expense", label: "Despesa" },
 	{ value: "income", label: "Receita" },
 ] as const;
-const NATURES = [
+export const NATURES: Option[] = [
 	{ value: "variable", label: "Variável" },
 	{ value: "fixed", label: "Fixo" },
-] as const;
+];
+export const SCOPES: Option[] = [
+	{ value: "pf", label: "PF" },
+	{ value: "pj", label: "PJ" },
+];
+const INSTALLMENTS: Option[] = Array.from({ length: 48 }, (_, i) => ({
+	value: String(i + 1),
+	label: i ? `${i + 1}×` : "À vista",
+}));
 
-/** Conta ou cartão num select só: "a:<id>" ou "c:<id>". */
+/** Conta ou cartão num seletor só: "a:<id>" ou "c:<id>". */
 export function OriginSelect({
 	value,
 	onValue,
@@ -33,27 +43,14 @@ export function OriginSelect({
 	empty?: string;
 }) {
 	const store = useStore();
-	return (
-		<SelectField label={label} value={value} onValue={onValue}>
-			<option value="">{empty ?? "Escolha…"}</option>
-			<optgroup label="Contas">
-				{store.accounts.map((a) => (
-					<option key={a.id} value={`a:${a.id}`}>
-						{a.name} ({a.scope.toUpperCase()})
-					</option>
-				))}
-			</optgroup>
-			{cards && (
-				<optgroup label="Cartões">
-					{store.cards.map((c) => (
-						<option key={c.id} value={`c:${c.id}`}>
-							{c.name} ({c.scope.toUpperCase()})
-						</option>
-					))}
-				</optgroup>
-			)}
-		</SelectField>
-	);
+	const named = (x: { name: string; scope: string }) => `${x.name} (${x.scope.toUpperCase()})`;
+	// Com `empty`, "nenhuma" é uma escolha de verdade (filtros, campos opcionais).
+	const options: Option[] = [
+		...(empty ? [{ value: "", label: empty }] : []),
+		...store.accounts.map((a) => ({ value: `a:${a.id}`, label: named(a), group: "Contas" })),
+		...(cards ? store.cards.map((c) => ({ value: `c:${c.id}`, label: named(c), group: "Cartões" })) : []),
+	];
+	return <SelectField label={label} value={value} onValue={onValue} options={options} />;
 }
 
 /** "a:3" → { account: 3 }, "c:1" → { card: 1 } */
@@ -75,18 +72,26 @@ export function CategorySelect({
 	empty?: string;
 }) {
 	const { categories } = useStore();
-	return (
-		<SelectField label="Categoria" value={value} onValue={onValue}>
-			<option value="">{empty}</option>
-			{categories
-				.filter((c) => c.kind === kind)
-				.map((c) => (
-					<option key={c.id} value={c.name}>
-						{c.name}
-					</option>
-				))}
-		</SelectField>
-	);
+	const options = [
+		{ value: "", label: empty },
+		...categories.filter((c) => c.kind === kind).map((c) => ({ value: c.name, label: c.name })),
+	];
+	return <SelectField label="Categoria" value={value} onValue={onValue} options={options} />;
+}
+
+/** Reduz a foto e devolve JPEG em base64 (sem o prefixo data:). */
+async function toJpegBase64(file: File): Promise<string> {
+	try {
+		const bitmap = await createImageBitmap(file);
+		const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+		const canvas = document.createElement("canvas");
+		canvas.width = Math.round(bitmap.width * scale);
+		canvas.height = Math.round(bitmap.height * scale);
+		canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+		return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+	} catch {
+		throw new Error("Não consegui abrir a imagem. Envie uma foto em JPG ou PNG.");
+	}
 }
 
 const LAST_ORIGIN = "whallet:origem";
@@ -127,6 +132,31 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 	const amount = parseMoney(form.amount);
 	const parcels = Number(form.installments) || 1;
 
+	// Comprovante: a IA só preenche o formulário; nada é lançado antes do "Lançar".
+	const receipt = useSubmit();
+	const fileInput = useRef<HTMLInputElement>(null);
+	const [confidence, setConfidence] = useState<number | null>(null);
+	const readReceipt = (file: File) =>
+		receipt.run(async () => {
+			const { extracted: r } = await api<{ extracted: Receipt }>("read_receipt", {
+				image_base64: await toJpegBase64(file),
+				mime_type: "image/jpeg",
+			});
+			setConfidence(r.confidence);
+			setForm((f) => ({
+				...f,
+				type: r.type,
+				amount: moneyText(r.amount),
+				date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : f.date,
+				description: r.description,
+				// Só categorias que existem para o tipo: a IA pode sugerir outra.
+				category: store.categories.some((c) => c.name === r.category && c.kind === r.type) ? (r.category ?? "") : "",
+				installments: String(Math.min(48, Math.max(1, Math.round(r.installments) || 1))),
+				counterparty: r.counterparty ?? "",
+				notes: r.notes ?? "",
+			}));
+		});
+
 	const save = () =>
 		submit.run(async () => {
 			if (!amount || amount <= 0) throw new Error("Informe um valor maior que zero.");
@@ -153,6 +183,30 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 
 	return (
 		<SheetForm onSubmit={save} busy={submit.busy} error={submit.error} submit="Lançar">
+			<div className="space-y-2">
+				<input
+					ref={fileInput}
+					type="file"
+					accept="image/jpeg,image/png"
+					hidden
+					onChange={(event) => {
+						const file = event.target.files?.[0];
+						event.target.value = "";
+						if (file) readReceipt(file);
+					}}
+				/>
+				<Button className="w-full" onClick={() => fileInput.current?.click()} disabled={receipt.busy}>
+					<ScanLine className="size-4 text-accent" aria-hidden />
+					{receipt.busy ? "Lendo o comprovante…" : "Ler comprovante"}
+				</Button>
+				{receipt.error && <ErrorBox message={receipt.error} />}
+				{confidence !== null && !receipt.busy && !receipt.error && (
+					<Notice tone={confidence >= 0.7 ? "info" : "warn"}>
+						Campos preenchidos pelo comprovante (confiança {Math.round(confidence * 100)}%). Confira valor, conta e
+						categoria antes de lançar.
+					</Notice>
+				)}
+			</div>
 			<Segmented
 				full
 				label="Tipo"
@@ -162,7 +216,7 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 			/>
 			<div className="grid grid-cols-2 gap-3">
 				<MoneyField label="Valor" value={form.amount} onValue={(v) => set("amount", v)} data-autofocus required />
-				<TextField label="Data" type="date" value={form.date} onValue={(v) => set("date", v)} required />
+				<DateField label="Data" value={form.date} onValue={(v) => set("date", v)} />
 			</div>
 			<TextField
 				label="Descrição"
@@ -181,19 +235,20 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 						value={form.installments}
 						onValue={(v) => set("installments", v)}
 						hint={amount && parcels > 1 ? `${parcels}× de ${brl(amount / parcels)}` : undefined}
-					>
-						{Array.from({ length: 48 }, (_, i) => i + 1).map((n) => (
-							<option key={n} value={n}>
-								{n === 1 ? "À vista" : `${n}×`}
-							</option>
-						))}
-					</SelectField>
+						options={INSTALLMENTS}
+					/>
 				) : (
-					<SelectField label="Situação" value={form.status} onValue={(v) => set("status", v)} disabled={onCard}>
-						<option value="auto">Pela data</option>
-						<option value="paid">{form.type === "income" ? "Recebido" : "Pago"}</option>
-						<option value="pending">Pendente</option>
-					</SelectField>
+					<SelectField
+						label="Situação"
+						value={form.status}
+						onValue={(v) => set("status", v)}
+						disabled={onCard}
+						options={[
+							{ value: "auto", label: "Pela data" },
+							{ value: "paid", label: form.type === "income" ? "Recebido" : "Pago" },
+							{ value: "pending", label: "Pendente" },
+						]}
+					/>
 				)}
 			</div>
 			<details className="group rounded-xl border border-line">
@@ -202,18 +257,18 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 				</summary>
 				<div className="space-y-4 border-t border-line p-3">
 					<div className="grid grid-cols-2 gap-3">
-						<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v)}>
-							<option value="">O da conta/cartão</option>
-							<option value="pf">PF</option>
-							<option value="pj">PJ</option>
-						</SelectField>
-						<SelectField label="Natureza" value={form.nature} onValue={(v) => set("nature", v as "fixed" | "variable")}>
-							{NATURES.map((n) => (
-								<option key={n.value} value={n.value}>
-									{n.label}
-								</option>
-							))}
-						</SelectField>
+						<SelectField
+							label="PF ou PJ"
+							value={form.scope}
+							onValue={(v) => set("scope", v)}
+							options={[{ value: "", label: "O da conta/cartão" }, ...SCOPES]}
+						/>
+						<SelectField
+							label="Natureza"
+							value={form.nature}
+							onValue={(v) => set("nature", v as "fixed" | "variable")}
+							options={NATURES}
+						/>
 					</div>
 					<TextField
 						label={form.type === "income" ? "Cliente ou pagador" : "Estabelecimento"}
@@ -300,7 +355,20 @@ function EditTxForm({ tx, onDone }: { tx: Tx; onDone: () => void }) {
 			busy={submit.busy}
 			error={submit.error}
 			extra={
-				<ConfirmButton onConfirm={remove} disabled={submit.busy} confirm={grouped ? "Apagar todas?" : "Apagar mesmo?"}>
+				<ConfirmButton
+					onConfirm={remove}
+					disabled={submit.busy}
+					title={
+						!grouped ? "Apagar lançamento?" : tx.installment ? "Apagar todas as parcelas?" : "Apagar a transferência?"
+					}
+					message={
+						!grouped
+							? `"${tx.description}" sai do extrato. Não dá para desfazer.`
+							: tx.installment
+								? "Todas as parcelas desta compra saem das faturas. Não dá para desfazer."
+								: "Os dois lados da transferência são apagados. Não dá para desfazer."
+					}
+				>
 					Apagar
 				</ConfirmButton>
 			}
@@ -318,7 +386,7 @@ function EditTxForm({ tx, onDone }: { tx: Tx; onDone: () => void }) {
 			)}
 			<div className="grid grid-cols-2 gap-3">
 				<MoneyField label="Valor" value={form.amount} onValue={(v) => set("amount", v)} />
-				<TextField label="Data" type="date" value={form.date} onValue={(v) => set("date", v)} />
+				<DateField label="Data" value={form.date} onValue={(v) => set("date", v)} />
 			</div>
 			<TextField label="Descrição" value={form.description} onValue={(v) => set("description", v)} maxLength={300} />
 			<div className="grid grid-cols-2 gap-3">
@@ -326,22 +394,18 @@ function EditTxForm({ tx, onDone }: { tx: Tx; onDone: () => void }) {
 					<CategorySelect kind={kind} value={form.category} onValue={(v) => set("category", v)} />
 				)}
 				{!onCard && (
-					<SelectField label="Situação" value={form.status} onValue={(v) => set("status", v)}>
-						<option value="paid">{kind === "income" ? "Recebido" : "Pago"}</option>
-						<option value="pending">Pendente</option>
-					</SelectField>
+					<SelectField
+						label="Situação"
+						value={form.status}
+						onValue={(v) => set("status", v)}
+						options={[
+							{ value: "paid", label: kind === "income" ? "Recebido" : "Pago" },
+							{ value: "pending", label: "Pendente" },
+						]}
+					/>
 				)}
-				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v)}>
-					<option value="pf">PF</option>
-					<option value="pj">PJ</option>
-				</SelectField>
-				<SelectField label="Natureza" value={form.nature} onValue={(v) => set("nature", v)}>
-					{NATURES.map((n) => (
-						<option key={n.value} value={n.value}>
-							{n.label}
-						</option>
-					))}
-				</SelectField>
+				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v)} options={SCOPES} />
+				<SelectField label="Natureza" value={form.nature} onValue={(v) => set("nature", v)} options={NATURES} />
 			</div>
 			<TextField
 				label={kind === "income" ? "Cliente ou pagador" : "Estabelecimento"}
@@ -416,7 +480,7 @@ function TransferForm({ onDone }: { onDone: () => void }) {
 			<OriginSelect label="Para" cards={false} value={form.to} onValue={(v) => set("to", v)} />
 			<div className="grid grid-cols-2 gap-3">
 				<MoneyField label="Valor" value={form.amount} onValue={(v) => set("amount", v)} />
-				<TextField label="Data" type="date" value={form.date} onValue={(v) => set("date", v)} />
+				<DateField label="Data" value={form.date} onValue={(v) => set("date", v)} />
 			</div>
 			<TextField label="Descrição" value={form.description} onValue={(v) => set("description", v)} maxLength={300} />
 			{crossScope && (
@@ -425,14 +489,11 @@ function TransferForm({ onDone }: { onDone: () => void }) {
 					value={form.category}
 					onValue={(v) => set("category", v)}
 					hint="Pró-labore e distribuição de lucros aparecem como distribuição na PJ e receita na PF."
-				>
-					<option value="">Sem categoria (só movimentação)</option>
-					{both.map((name) => (
-						<option key={name} value={name}>
-							{name}
-						</option>
-					))}
-				</SelectField>
+					options={[
+						{ value: "", label: "Sem categoria (só movimentação)" },
+						...both.map((name) => ({ value: name, label: name })),
+					]}
+				/>
 			)}
 			<TextAreaField label="Notas" value={form.notes} onValue={(v) => set("notes", v)} maxLength={2000} />
 		</SheetForm>

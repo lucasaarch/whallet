@@ -3,13 +3,14 @@
 import { Plus, Sparkles, Target } from "lucide-react";
 import { useState } from "react";
 import { AreaChart, SplitBar } from "@/components/charts";
+import { ConfirmButton } from "@/components/confirm";
+import { MonthField, SelectField } from "@/components/picker";
 import { Sheet, SheetForm } from "@/components/sheet";
 import { OriginSelect, originRef } from "@/components/tx-form";
 import {
 	Badge,
 	Button,
 	Card,
-	ConfirmButton,
 	Empty,
 	ErrorBox,
 	Load,
@@ -21,7 +22,6 @@ import {
 	PageHeader,
 	Progress,
 	Segmented,
-	SelectField,
 	Stat,
 	TextAreaField,
 	TextField,
@@ -41,6 +41,11 @@ const MODE_HINT = {
 	auto: "O Whallet calcula valor e prazo pela folga do caixa, na ordem de prioridade.",
 	none: "Só acompanha o progresso, sem cobrança de prazo.",
 };
+const SOURCES = [
+	{ value: "manual", label: "Eu informo quanto já guardei" },
+	{ value: "account", label: "Saldo de uma conta" },
+	{ value: "reserve", label: "Reserva de emergência" },
+];
 const TARGET_MODE: Record<string, string> = {
 	expenses: "média de gastos",
 	income: "média de receitas",
@@ -103,7 +108,12 @@ function GoalForm({ goal, onDone }: { goal: Goal | null; onDone: () => void }) {
 			error={submit.error}
 			extra={
 				goal && (
-					<ConfirmButton onConfirm={remove} disabled={submit.busy} confirm="Apagar mesmo?">
+					<ConfirmButton
+						onConfirm={remove}
+						disabled={submit.busy}
+						title="Apagar meta?"
+						message={`"${goal.name}" sai do planejamento. O dinheiro guardado não muda.`}
+					>
 						Apagar
 					</ConfirmButton>
 				)
@@ -125,15 +135,13 @@ function GoalForm({ goal, onDone }: { goal: Goal | null; onDone: () => void }) {
 				<p className="mt-1.5 text-xs text-dim">{MODE_HINT[form.mode]}</p>
 			</div>
 			{form.mode === "fixed" && (
-				<TextField label="Mês do prazo" type="month" value={form.deadline} onValue={(v) => set("deadline", v)} />
+				<MonthField label="Mês do prazo" value={form.deadline} onValue={(v) => set("deadline", v)} />
 			)}
 			{form.mode === "auto" && (
 				<TextField
 					label="Prioridade"
-					type="number"
 					inputMode="numeric"
-					min={1}
-					max={100}
+					maxLength={3}
 					value={form.priority}
 					onValue={(v) => set("priority", v)}
 					hint="1 recebe a folga primeiro"
@@ -143,11 +151,8 @@ function GoalForm({ goal, onDone }: { goal: Goal | null; onDone: () => void }) {
 				label="De onde vem o progresso"
 				value={form.source}
 				onValue={(v) => set("source", v as Goal["source"])}
-			>
-				<option value="manual">Eu informo quanto já guardei</option>
-				<option value="account">Saldo de uma conta</option>
-				<option value="reserve">Reserva de emergência</option>
-			</SelectField>
+				options={SOURCES}
+			/>
 			{form.source === "account" && (
 				<OriginSelect label="Conta da meta" cards={false} value={form.account} onValue={(v) => set("account", v)} />
 			)}

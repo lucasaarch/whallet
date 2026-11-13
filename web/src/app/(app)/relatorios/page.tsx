@@ -3,12 +3,14 @@
 import { Gem, Plus } from "lucide-react";
 import { useState } from "react";
 import { AreaChart, BarChart, ShareBars, Spark } from "@/components/charts";
+import { ConfirmButton } from "@/components/confirm";
+import { SelectField, toOptions } from "@/components/picker";
 import { Sheet, SheetForm } from "@/components/sheet";
+import { SCOPES } from "@/components/tx-form";
 import {
 	Badge,
 	Button,
 	Card,
-	ConfirmButton,
 	cx,
 	Empty,
 	Load,
@@ -22,7 +24,6 @@ import {
 	Rows,
 	ScopeSwitch,
 	Segmented,
-	SelectField,
 	Stat,
 	TextAreaField,
 	TextField,
@@ -415,7 +416,12 @@ function AssetForm({ asset, onDone }: { asset: Asset | null; onDone: () => void 
 			error={submit.error}
 			extra={
 				asset && (
-					<ConfirmButton onConfirm={remove} disabled={submit.busy} confirm="Apagar mesmo?">
+					<ConfirmButton
+						onConfirm={remove}
+						disabled={submit.busy}
+						title="Apagar do patrimônio?"
+						message={`"${asset.name}" e o histórico de valores saem do patrimônio. Não dá para desfazer.`}
+					>
 						Apagar
 					</ConfirmButton>
 				)
@@ -437,17 +443,13 @@ function AssetForm({ asset, onDone }: { asset: Asset | null; onDone: () => void 
 				onValue={(v) => set("value", v)}
 			/>
 			<div className="grid grid-cols-2 gap-3">
-				<SelectField label="Tipo" value={form.kind} onValue={(v) => set("kind", v)}>
-					{Object.entries(ASSET_KIND).map(([value, label]) => (
-						<option key={value} value={value}>
-							{label}
-						</option>
-					))}
-				</SelectField>
-				<SelectField label="PF ou PJ" value={form.scope} onValue={(v) => set("scope", v as "pf" | "pj")}>
-					<option value="pf">PF</option>
-					<option value="pj">PJ</option>
-				</SelectField>
+				<SelectField label="Tipo" value={form.kind} onValue={(v) => set("kind", v)} options={toOptions(ASSET_KIND)} />
+				<SelectField
+					label="PF ou PJ"
+					value={form.scope}
+					onValue={(v) => set("scope", v as "pf" | "pj")}
+					options={SCOPES}
+				/>
 			</div>
 			{form.kind !== "debt" && (
 				<>

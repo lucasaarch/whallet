@@ -96,26 +96,19 @@
 		cursor: not-allowed;
 	}
 	input,
-	select,
 	textarea {
 		font: inherit;
 	}
 	/* iOS dá zoom em campos com fonte menor que 16px. */
 	input,
-	select,
 	textarea {
 		font-size: 16px;
 	}
 	@media (min-width: 1024px) {
 		input,
-		select,
 		textarea {
 			font-size: 14px;
 		}
-	}
-	input[type="date"]::-webkit-calendar-picker-indicator,
-	input[type="month"]::-webkit-calendar-picker-indicator {
-		filter: invert(0.7);
 	}
 	dialog {
 		color: inherit;
@@ -123,6 +116,16 @@
 	dialog::backdrop {
 		background: rgb(2 4 6 / 0.72);
 		backdrop-filter: blur(6px);
+	}
+	/* Seletores: no celular escurecem o que está atrás; no desktop são popovers sem véu. */
+	dialog.popup::backdrop {
+		background: rgb(2 4 6 / 0.55);
+		backdrop-filter: none;
+	}
+	@media (min-width: 1024px) {
+		dialog.popup::backdrop {
+			background: transparent;
+		}
 	}
 	@media (prefers-reduced-motion: reduce) {
 		*,
@@ -173,6 +176,11 @@
 	padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Fim das folhas: respiro fixo mais a área do gesto de início do aparelho. */
+@utility sheet-bottom {
+	padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+}
+
 @utility field {
 	width: 100%;
 	min-width: 0;
@@ -182,6 +190,11 @@
 	border: 1px solid var(--color-line);
 	background: rgb(255 255 255 / 0.035);
 	color: var(--color-ink);
+	/* Vale também para os campos que são botões (seletores). */
+	font-size: 16px;
+	@media (min-width: 1024px) {
+		font-size: 14px;
+	}
 	transition:
 		border-color 0.15s,
 		background 0.15s;
