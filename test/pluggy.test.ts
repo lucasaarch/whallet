@@ -326,6 +326,20 @@ describe("sync_bank", () => {
 		const again = result(await sync(), PF);
 		assert.equal(again.link.length + again.create.length + again.update.length, 0);
 		assert.equal((await listed()).length, 3);
+
+		// valor exato numa linha de recorrência: a prévia diz que casou com a recorrência, não com um manual
+		const stream = await call("create_recurring", {
+			type: "expense",
+			amount: 30,
+			day_of_month: 12,
+			account: "Inter PF",
+			description: "Streaming",
+		});
+		bank.transactions[PF].push(debit("b-stream", "2026-11-12", 30, { description: "NETFLIX.COM" }));
+		assert.deepEqual(
+			result(await sync(), PF).link.map((l: Json) => [l.id, l.by]),
+			[[stream.generated_this_month[0].id, "recurring"]],
+		);
 	});
 
 	test("cartão: uma linha por parcela, fatura pelo bill ou pela compra + n−1 meses, estorno abate, pagamento pula", async () => {

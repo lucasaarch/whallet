@@ -130,7 +130,7 @@ export async function bankStatus(db: Db, pluggy: Pluggy | null) {
 				const warnings: string[] = [];
 				if (card && due && Number(due.slice(8)) !== card.due_day) {
 					warnings.push(
-						`O banco informa vencimento no dia ${Number(due.slice(8))}; o cartão ${card.name} está com dia ${card.due_day}. Ajuste em update_card para as faturas baterem.`,
+						`O banco informa vencimento no dia ${Number(due.slice(8))}; o cartão ${card.name} está com dia ${card.due_day}. Ajuste o vencimento do cartão (update_card) para as faturas baterem.`,
 					);
 				}
 				accounts.push({
@@ -492,7 +492,11 @@ function plan(db: Db, f: Fetched): Plan {
 		card,
 		existing,
 		matches: [
-			...[...exact].map(([tx, row]) => ({ row, tx, by: row.external_id ? ("relink" as const) : ("manual" as const) })),
+			...[...exact].map(([tx, row]) => ({
+				row,
+				tx,
+				by: row.external_id ? ("relink" as const) : row.recurring_id ? ("recurring" as const) : ("manual" as const),
+			})),
 			...[...recurring].map(([tx, row]) => ({ row, tx, by: "recurring" as const })),
 		],
 		fresh: rest.filter((tx) => !recurring.has(tx)).sort((a, b) => a.date.localeCompare(b.date)),
