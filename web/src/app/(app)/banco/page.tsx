@@ -18,9 +18,18 @@ import {
 	TextField,
 } from "@/components/ui";
 import { api } from "@/lib/api";
-import { brl, currentMonth, dateBr, dateTimeBr, dayLabel, monthLabel, today } from "@/lib/format";
+import { brl, dateBr, dateTimeBr, dayLabel, monthLabel, today } from "@/lib/format";
 import { useApi, useStore, useSubmit } from "@/lib/store";
-import type { BankAccount, BankCheck, BankEntry, BankItem, BankStatus, BankSync, BankSyncAccount } from "@/lib/types";
+import type {
+	BankAccount,
+	BankCheck,
+	BankEntry,
+	BankItem,
+	BankLink,
+	BankStatus,
+	BankSync,
+	BankSyncAccount,
+} from "@/lib/types";
 
 type Tone = "mute" | "accent" | "neg" | "warn" | "cyan";
 
@@ -96,18 +105,18 @@ function AccountBlock({
 	// A sugestão vale até o dono escolher outra coisa (as listas chegam depois da primeira pintura).
 	const [picked, setPicked] = useState<string | null>(null);
 	const target = picked ?? (suggested ? String(suggested.id) : "");
-	const [from, setFrom] = useState(`${currentMonth()}-01`);
+	// Vazio é o normal: o Whallet já está conciliado e só entra o que aparecer no banco depois do vínculo.
+	const [from, setFrom] = useState("");
 
 	const save = () =>
 		submit.run(async () => {
 			if (!target) throw new Error(card ? "Escolha o cartão do Whallet." : "Escolha a conta do Whallet.");
-			if (!from) throw new Error("Informe a partir de quando importar.");
-			await api("link_bank_account", {
+			const linked = await api<BankLink>("link_bank_account", {
 				pluggy_account: account.pluggy_account,
 				[card ? "card" : "account"]: Number(target),
-				sync_from: from,
+				...(from ? { sync_from: from } : {}),
 			});
-			onChanged("Conta do banco vinculada");
+			onChanged(`Vinculada: ${baselineText(linked.baseline)}`);
 		});
 	const unlink = () =>
 		submit.run(async () => {
@@ -140,8 +149,8 @@ function AccountBlock({
 			{link ? (
 				<>
 					<p className="text-xs text-mute">
-						Vai para <span className="text-ink">{link.account ?? link.card}</span> · lançamentos desde{" "}
-						{dateBr(link.sync_from)} ·{" "}
+						Vai para <span className="text-ink">{link.account ?? link.card}</span> · vinculada em{" "}
+						{dateBr(link.baseline_date ?? link.sync_from)} · {baselineText(link.baseline)} ·{" "}
 						{link.last_synced_at ? `importada em ${dateTimeBr(link.last_synced_at)}` : "ainda não importada"}
 					</p>
 					{account.check && <Check check={account.check} card={card} />}
@@ -163,11 +172,16 @@ function AccountBlock({
 								</option>
 							))}
 						</SelectField>
-						<TextField label="Importar a partir de" type="date" max={today()} value={from} onValue={setFrom} />
+						<TextField label="Trazer desde (opcional)" type="date" max={today()} value={from} onValue={setFrom} />
 						<Button variant="primary" onClick={save} disabled={submit.busy}>
 							<Link2 className="size-4" aria-hidden /> Vincular
 						</Button>
 					</div>
+					<p className="text-xs text-dim">
+						{from
+							? `O que o banco já tem de ${dateBr(from)} em diante entra na importação (casando com o que você já lançou); o que é anterior fica na linha de base.`
+							: "Sem data, nada do que o banco já tem é importado: fica como linha de base e só entra o que aparecer no banco daqui em diante."}
+					</p>
 					{suggested && picked === null && (
 						<p className="text-xs text-dim">Sugestão pelo nome do banco e pelo CPF/CNPJ da conta: confira antes.</p>
 					)}
@@ -183,6 +197,10 @@ function AccountBlock({
 		</li>
 	);
 }
+
+/** O que o banco já tinha ao vincular: não entra, não atualiza, não some. */
+const baselineText = (count: number) =>
+	`${count} lançamento(s) que o banco já tinha ao vincular ficam de fora da importação`;
 
 // ---------- Pré-visualização e resultado da importação ----------
 
@@ -263,7 +281,7 @@ function SyncAccount({
 			title={`${account.name} → ${account.whallet}`}
 			action={
 				<span className="text-xs text-mute">
-					{dateBr(account.from)} a {account.to ? dateBr(account.to) : "hoje"}
+					banco consultado de {dateBr(account.from)} a {account.to ? dateBr(account.to) : "hoje"}
 				</span>
 			}
 		>
@@ -349,6 +367,7 @@ function SyncAccount({
 					{empty ? "Nada novo nesta conta. " : ""}
 					{account.unchanged} lançamento(s) já importado(s) e sem mudança.
 				</p>
+				<p className="text-xs text-mute">Linha de base: {baselineText(account.baseline)}.</p>
 				{account.balance && <Check check={account.balance} card={card} />}
 			</div>
 		</Card>
@@ -385,7 +404,8 @@ function SyncView({
 				</dl>
 				{sync.dry_run && (
 					<p className="mt-3 text-xs text-dim">
-						Os saldos abaixo já consideram a importação. Confira as listas e use Importar para gravar.
+						Só entra o que apareceu no banco depois do vínculo. Os saldos abaixo já consideram a importação: confira as
+						listas e a diferença de cada conta e use Importar para gravar.
 					</p>
 				)}
 			</Card>

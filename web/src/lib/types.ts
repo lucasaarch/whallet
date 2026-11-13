@@ -358,6 +358,9 @@ export type BankLink = {
 	card: string | null;
 	sync_from: string;
 	last_synced_at: string | null;
+	/** Dia em que a linha de base foi tirada e quantos lançamentos do banco ficaram nela (fora da importação). */
+	baseline_date: string | null;
+	baseline: number;
 };
 
 /** Saldo no banco × no Whallet (no cartão: limite usado × faturas em aberto). */
@@ -422,6 +425,7 @@ export type BankSyncAccount = {
 	skipped: (BankEntry & { reason: string })[];
 	vanished: (BankEntry & { id: number })[];
 	unchanged: number;
+	baseline: number;
 	balance: BankCheck | null;
 };
 
