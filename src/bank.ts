@@ -1,4 +1,4 @@
-import type { Db } from "./db.ts";
+import { type Db, transaction } from "./db.ts";
 import {
 	type AccountRow,
 	accountBalances,
@@ -40,7 +40,13 @@ export type BankLink = {
 	card_id: number | null;
 	sync_from: string;
 	last_synced_at: string | null;
+	/** Dia em que a linha de base foi tirada; null em vínculo sem linha de base. */
+	baseline_date: string | null;
 };
+
+/** A linha de base lê este tanto para trás; a sincronização olha LOOKBACK_DAYS (menos, sempre dentro da base). */
+const BASELINE_DAYS = 365;
+const LOOKBACK_DAYS = 90;
 
 // Cartões primeiro: as faturas precisam existir quando a conta mostrar o pagamento delas.
 const allLinks = (db: Db) => db.prepare("SELECT * FROM bank_links ORDER BY type DESC, name").all() as BankLink[];
@@ -54,7 +60,22 @@ function linkView(db: Db, l: BankLink) {
 		card: l.card_id ? getCard(db, l.card_id).name : null,
 		sync_from: l.sync_from,
 		last_synced_at: l.last_synced_at,
+		baseline_date: l.baseline_date,
+		baseline: baselineCount(db, l.pluggy_account_id),
 	};
+}
+
+const baselineCount = (db: Db, pluggyAccount: string): number =>
+	(db.prepare("SELECT COUNT(*) AS n FROM bank_seen WHERE pluggy_account_id = ?").get(pluggyAccount) as { n: number }).n;
+
+/**
+ * Desde quando olhar o banco. O que decide se um lançamento entra é o id (fora da linha de base), não a data: uma
+ * compra pode aparecer dias depois com data antiga. Por isso a janela recua além do vínculo (menos do que a linha de
+ * base cobriu, para nada antigo escapar dela).
+ */
+function windowStart(link: BankLink): string {
+	if (!link.baseline_date) return link.sync_from;
+	return [addDays(today(), -LOOKBACK_DAYS), link.sync_from].sort()[0];
 }
 
 /** Saldo no banco × saldo no Whallet. No cartão compara o limite usado com as faturas em aberto. */
@@ -190,10 +211,7 @@ export async function linkBankAccount(
 		db.prepare("DELETE FROM bank_links WHERE pluggy_account_id = ?").run(i.pluggy_account);
 		return { unlinked: Boolean(current), note: "Os lançamentos já importados continuam no Whallet." };
 	}
-	const syncFrom = i.sync_from ?? current?.sync_from;
-	if (!syncFrom) {
-		throw new UserError("Informe sync_from (AAAA-MM-DD): a data a partir da qual os lançamentos do banco entram.");
-	}
+	const syncFrom = i.sync_from ?? current?.sync_from ?? today();
 	if (syncFrom > today()) throw new UserError("sync_from não pode ser uma data futura.");
 	const api = requirePluggy(pluggy);
 	let found: PluggyAccount | undefined;
@@ -220,12 +238,41 @@ export async function linkBankAccount(
 			`${target.name} já está vinculado(a) a outra conta do banco (${other.name}). Desvincule antes.`,
 		);
 	}
-	db.prepare(
-		`INSERT INTO bank_links (pluggy_account_id, item_id, name, type, ${column}, sync_from) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (pluggy_account_id) DO UPDATE SET item_id = excluded.item_id, name = excluded.name,
-			type = excluded.type, account_id = excluded.account_id, card_id = excluded.card_id, sync_from = excluded.sync_from`,
-	).run(found.id, found.itemId, found.marketingName ?? found.name ?? found.id, found.type, target.id, syncFrom);
-	return linkView(db, allLinks(db).find((l) => l.pluggy_account_id === found.id) as BankLink);
+	// Linha de base: o Whallet já está conciliado, então o que o banco tem agora é passado e não entra. Com sync_from
+	// informado, só o que é anterior a ele. Agendado em conta ainda não aconteceu: entra (ou casa) quando for efetivado.
+	// Vínculo que já existia só muda de alvo; a linha de base é refeita se o dono informar sync_from de novo.
+	const rebase = !current || i.sync_from !== undefined;
+	const acc = found;
+	const known = rebase
+		? (await api.transactions(acc.id, addDays(today(), -BASELINE_DAYS))).filter(
+				(t) =>
+					!(acc.type === "BANK" && t.status === "PENDING") &&
+					(i.sync_from === undefined || (localDate(t.date) ?? "") < syncFrom),
+			)
+		: [];
+	transaction(db, () => {
+		db.prepare(
+			`INSERT INTO bank_links (pluggy_account_id, item_id, name, type, ${column}, sync_from) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (pluggy_account_id) DO UPDATE SET item_id = excluded.item_id, name = excluded.name,
+				type = excluded.type, account_id = excluded.account_id, card_id = excluded.card_id, sync_from = excluded.sync_from`,
+		).run(acc.id, acc.itemId, acc.marketingName ?? acc.name ?? acc.id, acc.type, target.id, syncFrom);
+		if (!rebase) return;
+		db.prepare("UPDATE bank_links SET baseline_date = ? WHERE pluggy_account_id = ?").run(today(), acc.id);
+		db.prepare("DELETE FROM bank_seen WHERE pluggy_account_id = ?").run(acc.id);
+		// O que já virou lançamento continua acompanhado pelo external_id (atualiza, some); não é linha de base.
+		const add = db.prepare(
+			`INSERT OR IGNORE INTO bank_seen (pluggy_account_id, external_id)
+			SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE external_id = ?)`,
+		);
+		for (const t of known) add.run(acc.id, t.id, t.id);
+	});
+	const view = linkView(db, allLinks(db).find((l) => l.pluggy_account_id === acc.id) as BankLink);
+	return rebase
+		? {
+				...view,
+				note: `${view.baseline} lançamento(s) que o banco já tinha ficaram na linha de base e não serão importados: só entra o que aparecer no banco daqui em diante.`,
+			}
+		: view;
 }
 
 // ---------- Sincronização ----------
@@ -264,6 +311,8 @@ type AccountResult = {
 	skipped: (Entry & { reason: string })[];
 	vanished: (Entry & { id: number })[];
 	unchanged: number;
+	/** Quantos lançamentos do banco estão na linha de base do vínculo (fora da importação). */
+	baseline: number;
 	balance: ReturnType<typeof balanceCheck>;
 };
 
@@ -413,13 +462,17 @@ function recurringFit(row: TxRow, tx: BankTx): number | null {
 	return days <= 5 && diff <= row.amount * 0.15 ? diff + days / 10 : null;
 }
 
-/** Casa cada lançamento do banco com no máximo um do Whallet (e vice-versa), do mais parecido para o menos. */
+/**
+ * Casa cada lançamento do banco com no máximo um do Whallet (e vice-versa), do mais parecido para o menos.
+ * Se sobra outro candidato livre para o mesmo lançamento do banco, a escolha é dúvida: ele não casa com nenhum
+ * (`unsure`, com os candidatos) e fica para o dono, em vez de arriscar o errado ou duplicar.
+ */
 function assign(
 	txs: BankTx[],
 	rows: TxRow[],
 	fit: (row: TxRow, tx: BankTx) => number | null,
 	taken: Set<number>,
-): Map<BankTx, TxRow> {
+): { matched: Map<BankTx, TxRow>; unsure: Map<BankTx, TxRow[]> } {
 	const pairs: { tx: BankTx; row: TxRow; distance: number }[] = [];
 	for (const tx of txs) {
 		for (const row of rows) {
@@ -428,13 +481,25 @@ function assign(
 		}
 	}
 	pairs.sort((a, b) => a.distance - b.distance || a.row.id - b.row.id);
-	const out = new Map<BankTx, TxRow>();
+	const chosen = new Map<BankTx, (typeof pairs)[number]>();
 	for (const p of pairs) {
-		if (out.has(p.tx) || taken.has(p.row.id)) continue;
+		if (chosen.has(p.tx) || taken.has(p.row.id)) continue;
 		taken.add(p.row.id);
-		out.set(p.tx, p.row);
+		chosen.set(p.tx, p);
 	}
-	return out;
+	const matched = new Map<BankTx, TxRow>();
+	const unsure = new Map<BankTx, TxRow[]>();
+	for (const [tx, pick] of chosen) {
+		const rivals = pairs.filter((p) => p.tx === tx && !taken.has(p.row.id));
+		// O escolhido continua reservado: ninguém mais casa com ele nesta rodada.
+		if (rivals.length)
+			unsure.set(
+				tx,
+				[pick, ...rivals].map((p) => p.row),
+			);
+		else matched.set(tx, pick.row);
+	}
+	return { matched, unsure };
 }
 
 /** Só leitura: separa o que o banco mandou em já importado, casado com lançamento existente, novo e pulado. */
@@ -458,8 +523,17 @@ function plan(db: Db, f: Fetched): Plan {
 		skipped: [],
 		vanished: [],
 		unchanged: 0,
+		baseline: 0,
 		balance: null,
 	};
+	const baseline = new Set(
+		(
+			db.prepare("SELECT external_id FROM bank_seen WHERE pluggy_account_id = ?").all(f.link.pluggy_account_id) as {
+				external_id: string;
+			}[]
+		).map((r) => r.external_id),
+	);
+	result.baseline = baseline.size;
 	const ids = new Set<string>();
 	const existing: Plan["existing"] = [];
 	const candidates: BankTx[] = [];
@@ -467,6 +541,8 @@ function plan(db: Db, f: Fetched): Plan {
 		const tx = normalize(raw, card, f.bills);
 		if (!tx || ids.has(tx.id)) continue;
 		ids.add(tx.id);
+		// Linha de base: já estava no banco ao vincular. Não entra, não atualiza e não conta como sumido.
+		if (baseline.has(tx.id)) continue;
 		if (!inWindow(tx.bank_date)) continue;
 		const [row] = queryTx(db, "t.external_id = ?", [tx.id]);
 		const reason = row ? null : skipReason(tx, Boolean(card));
@@ -484,22 +560,45 @@ function plan(db: Db, f: Fetched): Plan {
 	const manual = rows.filter((r) => !r.external_id);
 	const taken = new Set<number>();
 	const exact = assign(candidates, [...manual, ...orphans], (row, tx) => exactFit(row, tx, Boolean(card)), taken);
-	const rest = candidates.filter((tx) => !exact.has(tx));
+	const rest = candidates.filter((tx) => !exact.matched.has(tx) && !exact.unsure.has(tx));
 	const recurring = assign(rest, manual, recurringFit, taken);
+	const doubts = [
+		[
+			exact.unsure,
+			"Se um deles está repetido, apague; se são lançamentos diferentes, este casa sozinho quando o outro também aparecer no banco.",
+		],
+		[
+			recurring.unsure,
+			"Acerte o valor do lançamento certo para o do banco (update_transaction): o próximo sync casa com ele.",
+		],
+	] as const;
+	for (const [unsure, how] of doubts) {
+		for (const [tx, list] of unsure) {
+			const names = list.map((r) => `#${r.id} ${r.description} de ${r.date}`).join("; ");
+			result.needs_review.push({
+				...entry(tx),
+				direction: tx.out ? "out" : "in",
+				reason: `Mais de um lançamento do Whallet pode ser este (${names}): nada foi importado, para não duplicar. ${how}`,
+				ids: list.map((r) => r.id),
+			});
+		}
+	}
 	return {
 		...f,
 		account,
 		card,
 		existing,
 		matches: [
-			...[...exact].map(([tx, row]) => ({
+			...[...exact.matched].map(([tx, row]) => ({
 				row,
 				tx,
 				by: row.external_id ? ("relink" as const) : row.recurring_id ? ("recurring" as const) : ("manual" as const),
 			})),
-			...[...recurring].map(([tx, row]) => ({ row, tx, by: "recurring" as const })),
+			...[...recurring.matched].map(([tx, row]) => ({ row, tx, by: "recurring" as const })),
 		],
-		fresh: rest.filter((tx) => !recurring.has(tx)).sort((a, b) => a.date.localeCompare(b.date)),
+		fresh: rest
+			.filter((tx) => !recurring.matched.has(tx) && !recurring.unsure.has(tx))
+			.sort((a, b) => a.date.localeCompare(b.date)),
 		done: new Set(),
 		orphans: orphans.filter((r) => !taken.has(r.id)),
 		result,
@@ -845,7 +944,8 @@ export async function syncBank(
 	for (const link of links) {
 		const target = wanted.includes(link);
 		if (!target && link.type !== "BANK") continue;
-		const from = input.from && input.from > link.sync_from ? input.from : link.sync_from;
+		const start = windowStart(link);
+		const from = input.from && input.from > start ? input.from : start;
 		const to = input.to ?? null;
 		const bills = new Map<string, string>();
 		let raw: PluggyTransaction[] = [];

@@ -206,13 +206,16 @@ describe("vínculos", () => {
 		assert.equal(card.credit_limit, 5000);
 	});
 
-	test("valida o tipo, exige data inicial e não vincula a mesma conta duas vezes", async () => {
+	test("valida o tipo e não vincula a mesma conta duas vezes; sem data, vale a do vínculo", async () => {
 		await call("link_bank_account", { pluggy_account: PJ, account: null });
 		await assert.rejects(
 			call("link_bank_account", { pluggy_account: PJ, card: "Cartão Inter", sync_from: "2026-10-01" }),
 			/só se vincula a uma conta/,
 		);
-		await assert.rejects(call("link_bank_account", { pluggy_account: PJ, account: "Inter PJ" }), /sync_from/);
+		await assert.rejects(
+			call("link_bank_account", { pluggy_account: PJ, account: "Inter PJ", sync_from: "2026-11-14" }),
+			/data futura/,
+		);
 		await assert.rejects(
 			call("link_bank_account", { pluggy_account: PJ, account: "Inter PF", sync_from: "2026-10-01" }),
 			/já está vinculado/,
@@ -223,6 +226,9 @@ describe("vínculos", () => {
 		);
 		const link = await call("link_bank_account", { pluggy_account: PJ, account: "Inter PJ", sync_from: "2026-11-01" });
 		assert.equal(link.sync_from, "2026-11-01");
+		await call("link_bank_account", { pluggy_account: PJ, account: null });
+		const plain = await call("link_bank_account", { pluggy_account: PJ, account: "Inter PJ" });
+		assert.deepEqual([plain.sync_from, plain.baseline_date, plain.baseline], ["2026-11-13", "2026-11-13", 0]);
 	});
 });
 
@@ -234,7 +240,7 @@ describe("sync_bank", () => {
 			// 02h UTC ainda é dia 4 em São Paulo; valor negativo com tipo DEBIT também é saída
 			debit("tarifa", "2026-11-05T02:00:00.000Z", -10, { operationType: "TARIFA_SERVICOS_AVULSOS" }),
 			debit("agendado", "2026-11-20", 30, { status: "PENDING" }),
-			debit("antigo", "2026-09-15", 99),
+			debit("antigo", "2026-08-01", 99), // fora da janela que o sync olha (90 dias)
 		];
 		bank.accounts[0].balance = 1140;
 
@@ -250,7 +256,8 @@ describe("sync_bank", () => {
 			skipped: 1,
 			vanished: 0,
 		});
-		assert.equal(result(preview, PF).from, "2026-10-01"); // nunca antes do sync_from
+		assert.equal(result(preview, PF).from, "2026-08-15"); // a janela recua 90 dias: quem decide é o id, não a data
+		assert.equal(result(preview, PF).baseline, 0);
 		assert.deepEqual(result(preview, PF).balance, { bank: 1140, whallet: 1140, difference: 0 });
 		assert.equal((await listed()).length, 0);
 		assert.equal((await call("bank_status")).accounts[0].link.last_synced_at, null);
@@ -603,6 +610,153 @@ describe("sync_bank", () => {
 	});
 });
 
+describe("linha de base", () => {
+	/** Vincula de novo, agora com o banco já cheio (o beforeEach vincula com ele vazio). */
+	const relink = async (input: Record<string, unknown> = {}) => {
+		await call("link_bank_account", { pluggy_account: PF, account: null });
+		return call("link_bank_account", { pluggy_account: PF, account: "Inter PF", ...input });
+	};
+	const spend = async (amount: number, date: string, description: string) =>
+		(await call("create_transaction", { type: "expense", amount, date, account: "Inter PF", description }))[0];
+
+	test("o que o banco já tinha ao vincular nunca entra; só o que aparece depois, mesmo com data antiga", async () => {
+		const scheduled = debit("agendado", "2026-11-13", 30, { status: "PENDING" });
+		bank.transactions[PF] = [
+			debit("v1", "2026-03-10", 80),
+			debit("v2", "2026-10-20", 40),
+			credit("v3", "2026-11-10", 500),
+			scheduled,
+		];
+		bank.transactions[CARD] = [tx("c1", "2026-10-10", 120), tx("c2", "2026-11-12", 60, { status: "PENDING" })];
+		const link = await relink();
+		// o agendado da conta ainda não aconteceu: fica de fora da base e entra quando for efetivado
+		assert.deepEqual([link.sync_from, link.baseline_date, link.baseline], ["2026-11-13", "2026-11-13", 3]);
+		assert.match(link.note, /^3 lançamento\(s\).*linha de base/);
+		await call("link_bank_account", { pluggy_account: CARD, card: null });
+		assert.equal((await call("link_bank_account", { pluggy_account: CARD, card: "Cartão Inter" })).baseline, 2);
+		const status = await call("bank_status");
+		assert.equal(status.accounts.find((a: Json) => a.pluggy_account === PF).link.baseline, 3);
+
+		const first = await sync();
+		assert.deepEqual(first.totals, {
+			create: 0,
+			link: 0,
+			update: 0,
+			transfers: 0,
+			card_payments: 0,
+			needs_review: 0,
+			skipped: 1,
+			vanished: 0,
+		});
+		assert.deepEqual([result(first, PF).baseline, result(first, CARD).baseline], [3, 2]);
+		assert.equal((await listed()).length, 0);
+
+		// o banco corrige um item da base e apaga outro: nada muda, nada é dado como sumido
+		bank.transactions[PF] = [debit("v2", "2026-10-21", 45), credit("v3", "2026-11-10", 500), scheduled];
+		const second = result(await sync(), PF);
+		assert.equal(second.create.length + second.update.length + second.vanished.length + second.unchanged, 0);
+
+		// id novo com data anterior ao vínculo entra; o agendado é efetivado e entra; o igual a um manual casa
+		const manual = await spend(25, "2026-11-12", "Farmácia");
+		scheduled.status = "POSTED";
+		bank.transactions[PF].push(debit("atrasado", "2026-10-25", 60), debit("b-farm", "2026-11-12", 25));
+		bank.transactions[CARD].push(tx("c3", "2026-10-15", 33));
+		const preview = await call("sync_bank");
+		const third = await sync();
+		assert.deepEqual(third.accounts, preview.accounts);
+		assert.deepEqual(
+			result(third, PF).create.map((c: Json) => [c.date, c.amount]),
+			[
+				["2026-10-25", 60],
+				["2026-11-13", 30],
+			],
+		);
+		assert.deepEqual(
+			result(third, PF).link.map((l: Json) => [l.id, l.by]),
+			[[manual.id, "manual"]],
+		);
+		assert.deepEqual(
+			result(third, CARD).create.map((c: Json) => [c.date, c.amount, c.invoice_month]),
+			[["2026-10-15", 33, "2026-11"]],
+		);
+		assert.equal((await listed()).length, 4);
+		const fourth = await sync();
+		assert.equal(fourth.totals.create + fourth.totals.link + fourth.totals.update, 0);
+		assert.deepEqual([result(fourth, PF).unchanged, result(fourth, PF).baseline], [3, 3]);
+		assert.equal((await listed()).length, 4);
+	});
+
+	test("dois lançamentos manuais podem ser o do banco: vai para revisão, sem casar nem criar", async () => {
+		const a = await spend(15.9, "2026-11-10", "Uber ida");
+		const b = await spend(15.9, "2026-11-11", "Uber volta");
+		bank.transactions[PF] = [debit("uber-1", "2026-11-10", 15.9)];
+		const r = result(await sync(), PF);
+		assert.equal(r.create.length + r.link.length, 0);
+		assert.deepEqual(
+			r.needs_review.map((n: Json) => [n.amount, n.direction, n.ids]),
+			[[15.9, "out", [a.id, b.id]]],
+		);
+		assert.match(r.needs_review[0].reason, /Mais de um lançamento.*Uber ida.*Uber volta.*para não duplicar/);
+		assert.equal((await listed()).length, 2);
+		assert.equal((await listed()).filter((x: Json) => x.source !== "manual").length, 0);
+
+		// o segundo aparece no banco: agora cada um tem o seu
+		bank.transactions[PF].push(debit("uber-2", "2026-11-11", 15.9));
+		const next = result(await sync(), PF);
+		assert.deepEqual(next.link.map((l: Json) => l.id).sort(), [a.id, b.id]);
+		assert.equal(next.needs_review.length + next.create.length, 0);
+		assert.equal((await listed()).length, 2);
+	});
+
+	test("duas recorrências parecidas com o valor do banco: revisão até o dono acertar uma", async () => {
+		const recurring = async (description: string, amount: number, day: number) =>
+			(await call("create_recurring", { type: "expense", amount, day_of_month: day, account: "Inter PF", description }))
+				.generated_this_month[0];
+		const net = await recurring("Internet", 100, 10);
+		const phone = await recurring("Celular", 95, 11);
+		bank.transactions[PF] = [debit("b-claro", "2026-11-11", 98, { description: "CLARO" })];
+		const r = result(await sync(), PF);
+		assert.equal(r.create.length + r.link.length, 0);
+		assert.deepEqual(r.needs_review[0].ids, [net.id, phone.id]);
+		assert.equal((await listed()).length, 2);
+
+		await call("update_transaction", { id: phone.id, amount: 98 });
+		const next = result(await sync(), PF);
+		assert.deepEqual(
+			next.link.map((l: Json) => [l.id, l.by]),
+			[[phone.id, "recurring"]],
+		);
+		assert.equal(next.needs_review.length + next.create.length, 0);
+		assert.equal((await listed()).length, 2);
+	});
+
+	test("sync_from informado: a base fica com o que é anterior; revincular não reimporta nem perde o importado", async () => {
+		bank.transactions[PF] = [debit("out", "2026-10-20", 40), debit("nov", "2026-11-05", 70)];
+		assert.equal((await relink({ sync_from: "2026-11-01" })).baseline, 1);
+		const r = result(await sync(), PF);
+		assert.deepEqual(
+			r.create.map((c: Json) => c.amount),
+			[70],
+		);
+		assert.equal(r.baseline, 1);
+
+		// trocar só o alvo não refaz a base
+		bank.transactions[PF].push(debit("depois", "2026-11-12", 9));
+		await call("create_account", { name: "Outra PF", scope: "pf" });
+		const moved = await call("link_bank_account", { pluggy_account: PF, account: "Outra PF" });
+		assert.deepEqual(
+			[moved.account, moved.sync_from, moved.baseline, moved.note],
+			["Outra PF", "2026-11-01", 1, undefined],
+		);
+
+		// vínculo novo: o que já virou lançamento continua acompanhado pelo id; o resto vira base
+		assert.equal((await relink()).baseline, 2);
+		const after = result(await sync(), PF);
+		assert.deepEqual([after.create.length, after.unchanged, after.vanished.length], [0, 1, 0]);
+		assert.equal((await listed()).length, 1);
+	});
+});
+
 describe("migração", () => {
 	test("banco no formato antigo ganha external_id, source bank e bank_links sem perder nada", () => {
 		const db = new DatabaseSync(":memory:");
@@ -621,7 +775,7 @@ describe("migração", () => {
 		assert.throws(() => db.exec("UPDATE transactions SET source = 'bank' WHERE id = 9"), /constraint/i);
 
 		migrate(db);
-		assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 4);
+		assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 5);
 		const rows = db.prepare("SELECT * FROM transactions ORDER BY id").all();
 		assert.deepEqual(
 			rows.map((r) => ({ ...r })),
@@ -667,8 +821,22 @@ describe("migração", () => {
 				),
 			/constraint/i,
 		);
+		// linha de base: um id por vínculo, e some junto com ele
+		db.exec("PRAGMA foreign_keys = ON");
+		assert.equal(
+			(db.prepare("SELECT baseline_date FROM bank_links").get() as { baseline_date: null }).baseline_date,
+			null,
+		);
+		db.exec("INSERT INTO bank_seen (pluggy_account_id, external_id) VALUES ('a', 'x1'), ('a', 'x2')");
+		assert.throws(() => db.exec("INSERT INTO bank_seen (pluggy_account_id, external_id) VALUES ('a', 'x1')"), /UNIQUE/);
+		assert.throws(
+			() => db.exec("INSERT INTO bank_seen (pluggy_account_id, external_id) VALUES ('nao-existe', 'x1')"),
+			/FOREIGN KEY/,
+		);
+		db.exec("DELETE FROM bank_links WHERE pluggy_account_id = 'a'");
+		assert.equal((db.prepare("SELECT COUNT(*) AS n FROM bank_seen").get() as { n: number }).n, 0);
 		// recorrência apagada continua soltando o lançamento (ON DELETE SET NULL)
-		db.exec("PRAGMA foreign_keys = ON; DELETE FROM recurring WHERE id = 1");
+		db.exec("DELETE FROM recurring WHERE id = 1");
 		assert.equal(
 			(db.prepare("SELECT recurring_id FROM transactions WHERE id = 7").get() as { recurring_id: number | null })
 				.recurring_id,

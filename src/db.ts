@@ -200,6 +200,16 @@ const migrations: string[] = [
 	CREATE UNIQUE INDEX transactions_recurring_month ON transactions (recurring_id, substr(date, 1, 7)) WHERE recurring_id IS NOT NULL;
 	CREATE UNIQUE INDEX transactions_external ON transactions (external_id) WHERE external_id IS NOT NULL;
 	`,
+	`
+	-- Linha de base do vínculo: o que o banco já tinha quando a conta foi vinculada (o Whallet já estava conciliado).
+	-- Esses ids nunca viram lançamento; só entra o que aparecer no banco depois.
+	ALTER TABLE bank_links ADD COLUMN baseline_date TEXT;
+	CREATE TABLE bank_seen (
+		pluggy_account_id TEXT NOT NULL REFERENCES bank_links (pluggy_account_id) ON DELETE CASCADE,
+		external_id TEXT NOT NULL,
+		PRIMARY KEY (pluggy_account_id, external_id)
+	) WITHOUT ROWID;
+	`,
 ];
 
 const defaultCategories: [string, "income" | "expense", string][] = [
