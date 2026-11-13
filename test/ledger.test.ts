@@ -214,6 +214,31 @@ describe("recorrências, projeção e reserva", () => {
 		assert.equal((await acc()).balance, -1000);
 	});
 
+	test("recorrência criada depois do lançamento manual do mês adota o lançamento em vez de duplicar", async () => {
+		const spend = (amount: number, description: string, category: string, date = "2026-11-06") =>
+			call("create_transaction", { type: "expense", amount, date, card: "Roxinho", description, category });
+		const [claude] = await spend(550, "Anthropic Claude Sub", "Assinaturas");
+		const [other] = await spend(100, "Uber", "Transporte", "2026-11-12");
+		const recurring = (amount: number, description: string, category: string, day: number) =>
+			call("create_recurring", {
+				type: "expense",
+				amount,
+				day_of_month: day,
+				card: "Roxinho",
+				description,
+				category,
+			});
+		const res = await recurring(550, "Claude", "Assinaturas", 6);
+		assert.equal(res.generated_this_month.length, 0);
+		// mesmo valor, mas outra categoria e outra descrição: não é a mesma conta
+		assert.equal((await recurring(100, "Internet", "Moradia", 12)).generated_this_month.length, 1);
+		const txs = (await call("list_transactions", { month: "2026-11" })).transactions;
+		assert.equal(txs.filter((t: Json) => t.amount === 550).length, 1);
+		assert.equal(txs.find((t: Json) => t.id === claude.id).recurring_id, res.recurring.id);
+		assert.equal(txs.find((t: Json) => t.id === other.id).recurring_id, null);
+		assert.equal((await call("generate_recurring")).length, 0);
+	});
+
 	test("assinatura no cartão aparece na fatura certa da projeção", async () => {
 		await call("create_recurring", {
 			type: "expense",

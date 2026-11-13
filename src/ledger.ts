@@ -399,10 +399,48 @@ export function pendingRecurring(db: Db, month: string): RecurringRow[] {
 	return rows.filter((r) => r.frequency === "monthly" || r.month_of_year === Number(month.slice(5, 7)));
 }
 
-/** Cria as transações das recorrências do mês (pendentes até a data). Idempotente. */
+/**
+ * Lançamento do mês que já é esta recorrência, feito à mão (ou vindo do banco) antes dela existir: mesma conta ou
+ * cartão, mesmo tipo, sem recorrência, e mesma descrição ou mesmo valor com a mesma categoria ou o mesmo favorecido.
+ * O mais perto do dia da recorrência.
+ */
+function unlinkedTwin(db: Db, r: RecurringRow, month: string): number | null {
+	const row = db
+		.prepare(
+			`SELECT id FROM transactions
+			WHERE recurring_id IS NULL AND type = ? AND substr(date, 1, 7) = ?
+			AND account_id IS ? AND card_id IS ?
+			AND (lower(trim(description)) = lower(trim(?))
+				OR (amount = ? AND (category_id = ? OR lower(trim(counterparty)) = lower(trim(?)))))
+			ORDER BY abs(CAST(substr(date, 9, 2) AS INTEGER) - ?), amount <> ?, id LIMIT 1`,
+		)
+		.get(
+			r.type,
+			month,
+			r.account_id,
+			r.card_id,
+			r.description,
+			r.amount,
+			r.category_id,
+			r.counterparty,
+			r.day_of_month,
+			r.amount,
+		) as { id: number } | undefined;
+	return row?.id ?? null;
+}
+
+/**
+ * Cria as transações das recorrências do mês (pendentes até a data). Idempotente. Se o mês já tem o lançamento
+ * (feito antes da recorrência), ele passa a ser o da recorrência em vez de nascer outro igual.
+ */
 export function generateRecurring(db: Db, month: string): TxRow[] {
 	const created: TxRow[] = [];
 	for (const r of pendingRecurring(db, month)) {
+		const twin = unlinkedTwin(db, r, month);
+		if (twin) {
+			db.prepare("UPDATE transactions SET recurring_id = ? WHERE id = ?").run(r.id, twin);
+			continue;
+		}
 		created.push(
 			...createTransaction(db, {
 				type: r.type,
