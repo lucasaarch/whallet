@@ -27,7 +27,7 @@ Valores entram e saem em reais; datas AAAA-MM-DD; meses AAAA-MM.
 - Custos fixos e receitas mensais: create_recurring. Os lançamentos do mês nascem pendentes; ao pagar, update_transaction status=paid.
 - Pagou a fatura: pay_card_invoice (não lance a fatura como despesa).
 - Comprovante: read_receipt (com save=true e account/card já lança).
-- Relatórios: monthly_summary, spending_trends, dre, cashflow_projection, net_worth, reserve_plan, ask_advisor.
+- Relatórios: monthly_summary, spending_trends, dre, cashflow_projection, net_worth, reserve_plan.
 Se não souber a conta, o cartão ou se é PF/PJ, pergunte ao dono antes de lançar.`;
 
 export async function runAction(ctx: Ctx, action: Action, input: unknown) {
@@ -54,7 +54,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
 				annotations: {
 					readOnlyHint: action.readOnly,
 					destructiveHint: action.destructive,
-					openWorldHint: action.name === "read_receipt" || action.name === "ask_advisor",
+					openWorldHint: action.name === "read_receipt",
 				},
 			},
 			async (input: Record<string, unknown>) => {

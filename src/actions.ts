@@ -232,33 +232,8 @@ const settingsShape = {
 		.max(1)
 		.optional()
 		.describe("Depois da meta da reserva, fração da sobra que vai para investimentos; o resto fica livre (padrão 0.5)"),
-	notes_for_ai: z.string().max(4000).optional().describe("Contexto pessoal que a IA deve considerar nos conselhos"),
+	notes_for_ai: z.string().max(4000).optional().describe("Contexto pessoal que a IA considera ao revisar a reserva"),
 };
-
-function snapshot(db: Db) {
-	const m = currentMonth();
-	return {
-		today: today(),
-		current_month: monthlySummary(db, m),
-		previous_months: [1, 2, 3].map((i) => {
-			const s = monthlySummary(db, addMonths(m, -i));
-			return {
-				month: s.month,
-				income: s.income,
-				expenses: s.expenses,
-				result: s.result,
-				top: s.expenses_by_category.slice(0, 6),
-			};
-		}),
-		net_worth: netWorth(db),
-		projection: cashflowProjection(db, 6).months,
-		reserve: reservePlan(db, m),
-		leftover: monthLeftover(db, m),
-		goals: goalsStatus(db),
-		upcoming: upcomingBills(db, 15),
-		notes_for_ai: getSetting<string | null>(db, "notes_for_ai", null),
-	};
-}
 
 const ADVISOR_SYSTEM = `Você é o consultor financeiro pessoal do dono deste sistema: um desenvolvedor que trabalha como PJ,
 tira pró-labore e distribuição de lucros da empresa e tem gastos pessoais na PF. Responda sempre em português do Brasil,
@@ -1290,25 +1265,11 @@ export const actions: Action[] = [
 			return { extracted, saved: saved.map(formatTx) };
 		},
 	),
-	action(
-		"ask_advisor",
-		"Pergunta livre ao Grok sobre as finanças (ex.: 'onde posso cortar?', 'dá para comprar X em 10x?'), com o panorama atual, os 3 últimos meses, a projeção e a reserva como contexto.",
-		{ question: z.string().min(3).max(4000) },
-		async ({ db, ai }, i) => {
-			const grok = requireAi(ai);
-			const answer = await grok.text({
-				system: ADVISOR_SYSTEM,
-				user: `Dados financeiros (JSON):\n${JSON.stringify(snapshot(db))}\n\nPergunta: ${i.question}`,
-			});
-			return { model: grok.model, answer };
-		},
-		{ readOnly: true },
-	),
 
 	// ---------- Configurações ----------
 	action(
 		"get_settings",
-		"Configurações da reserva e o contexto pessoal usado pela IA.",
+		"Configurações da reserva e o contexto pessoal usado pela IA na reserva.",
 		{},
 		({ db }) => ({
 			...reserveSettings(db),

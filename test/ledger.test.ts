@@ -544,7 +544,6 @@ describe("IA", () => {
 					notes: null,
 				} as T;
 			},
-			text: async () => "ok",
 		};
 		const res = await call("read_receipt", {
 			image_base64: "AAAA",
@@ -558,7 +557,7 @@ describe("IA", () => {
 	});
 
 	test("sem XAI_API_KEY a IA responde com erro claro", async () => {
-		await assert.rejects(call("ask_advisor", { question: "posso gastar?" }), /XAI_API_KEY/);
+		await assert.rejects(call("read_receipt", { text: "Pix R$ 10,00" }), /XAI_API_KEY/);
 		const plan = await call("reserve_plan", {});
 		assert.match(plan.ai, /não configurada/);
 	});

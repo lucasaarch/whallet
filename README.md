@@ -10,7 +10,8 @@ para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio ba
 - Patrimônio: investimentos, bens, participação, valores a receber e dívidas, com histórico de valor.
 - Relatórios: resumo do mês, evolução por categoria, DRE (PF, PJ, consolidado), projeção de caixa, patrimônio
   líquido e plano de reserva de emergência.
-- IA (Grok, xAI): lê comprovantes (imagem ou texto) e lança; revisa a reserva do mês; responde perguntas livres.
+- IA (Grok, xAI): lê comprovantes (imagem ou texto) e revisa a reserva do mês. Não há chat: a IA só entra nesses
+  dois pontos.
 
 Node 24 roda o TypeScript direto (sem build). Banco SQLite (`node:sqlite`), um arquivo só.
 
@@ -26,7 +27,7 @@ node --env-file=.env src/index.ts
 | Variável        | Uso                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `API_TOKEN`     | Obrigatório (16+ caracteres). `Authorization: Bearer <token>` em `/mcp` e `/api`.                               |
-| `XAI_API_KEY`   | Liga a IA (Grok). Sem ela, tudo funciona menos `read_receipt`, `ask_advisor` e a parte de IA do `reserve_plan`. |
+| `XAI_API_KEY`   | Liga a IA (Grok, da xAI). Sem ela, tudo funciona, menos o `read_receipt` e a revisão pela IA do `reserve_plan`. |
 | `XAI_MODEL`     | Padrão `grok-4.7`.                                                                                              |
 | `DATABASE_PATH` | Padrão `./data/whallet.db` (no Docker, `/data/whallet.db` — monte um volume).                                   |
 | `PORT`          | Padrão `8080`.                                                                                                  |
@@ -77,8 +78,8 @@ boa no desktop.
   Trocar `API_TOKEN`, usuário ou senha derruba as sessões. O login aceita 10 tentativas erradas a cada 15 minutos
   por IP.
 - **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
-  metas), Relatórios (resumo, DRE, tendências, projeção, patrimônio), Assistente (pergunta à IA e leitura de
-  comprovante) e Configurações.
+  metas), Relatórios (resumo, DRE, tendências, projeção, patrimônio) e Configurações. O formulário de novo
+  lançamento tem "Ler comprovante": a IA preenche os campos e você confere antes de salvar.
 
 Desenvolver a UI com recarga automática (a API precisa estar no ar, com `UI_PASSWORD` definida):
 
@@ -106,7 +107,7 @@ há proxy, é tudo o mesmo servidor. A imagem Docker já faz o build da UI (est�
 | Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`,         |
 |              | `month_leftover`, `upcoming_bills`                                                                       |
 | Metas        | `list_goals`, `upsert_goal`, `delete_goal`                                                               |
-| IA           | `read_receipt`, `ask_advisor`                                                                            |
+| IA           | `read_receipt`                                                                                           |
 | Config       | `get_settings`, `update_settings`                                                                        |
 
 ## Como as contas funcionam
