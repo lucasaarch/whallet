@@ -135,6 +135,13 @@ const migrations: string[] = [
 
 	INSERT OR IGNORE INTO categories (name, kind, dre_group) VALUES ('Fatura de cartão (sem detalhe)', 'expense', 'expense');
 	`,
+	`
+	-- Prazo da meta: fixed = prazo informado, auto = o sistema estima pela folga do caixa, none = sem prazo.
+	ALTER TABLE goals ADD COLUMN deadline_mode TEXT NOT NULL DEFAULT 'fixed' CHECK (deadline_mode IN ('fixed', 'auto', 'none'));
+	-- Ordem em que as metas automáticas recebem a folga (menor primeiro).
+	ALTER TABLE goals ADD COLUMN priority INTEGER NOT NULL DEFAULT 1;
+	UPDATE goals SET deadline_mode = 'none' WHERE deadline IS NULL;
+	`,
 ];
 
 const defaultCategories: [string, "income" | "expense", string][] = [

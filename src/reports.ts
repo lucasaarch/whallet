@@ -698,42 +698,121 @@ type GoalRow = {
 	account_id: number | null;
 	saved: number;
 	notes: string | null;
+	deadline_mode: "fixed" | "auto" | "none";
+	priority: number;
 };
 
-/** Metas com prazo: quanto falta, quanto guardar por mês e se a sobra atual dá conta. */
+/**
+ * Quanto dá para guardar por mês sem o caixa (PF + PJ, sem as contas de investimento) ficar negativo em
+ * nenhum dos próximos `months` meses, depois de contas, recorrências, faturas e média dos variáveis.
+ * Guardando c por mês a partir deste, no mês i (0 = atual) saíram (i + 1) × c: c = min(saldo_i ÷ (i + 1)).
+ */
+export function savingCapacity(db: Db, months = 12) {
+	const p = cashflowProjection(db, months, "all");
+	const balances = p.months.map((m) => toCents(m.projected_balance));
+	const capacity = Math.max(0, Math.floor(Math.min(...balances.map((b, i) => b / (i + 1)))));
+	const low = balances.indexOf(Math.min(...balances));
+	const leftovers = p.months.map((m) => toCents(m.net));
+	return {
+		monthly_capacity: r(capacity),
+		horizon_months: months,
+		avg_monthly_leftover: r(leftovers.reduce((a, b) => a + b, 0) / leftovers.length),
+		lowest_projected_balance: r(balances[low]),
+		lowest_month: p.months[low].month,
+		months: p.months.map((m) => ({
+			month: m.month,
+			inflow: m.inflow.total,
+			outflow: m.outflow.total,
+			leftover: m.net,
+			projected_balance: m.projected_balance,
+		})),
+		warning: capacity
+			? null
+			: `Sem folga para guardar: o caixa previsto chega a ${brl(balances[low])} em ${p.months[low].month}.`,
+		notes: [
+			"Caixa consolidado PF + PJ (o dinheiro da PJ chega à PF como distribuição de lucros).",
+			"Sobra do mês = entradas − contas, recorrências, faturas previstas e média dos gastos variáveis.",
+			historyWarning(variableAverages(db, currentMonth(), "all").months),
+		].filter(Boolean),
+	};
+}
+
+/**
+ * Metas. Prazo fixed: quanto guardar por mês até o prazo. auto: a folga do caixa (savingCapacity), menos o que
+ * as metas com prazo fixo pedem, vai para as metas automáticas uma de cada vez, por prioridade (empate: reserva
+ * primeiro), e daí sai o prazo estimado. none: só progresso e quanto falta.
+ */
 export function goalsStatus(db: Db) {
-	const rows = db.prepare("SELECT * FROM goals ORDER BY deadline IS NULL, deadline, name").all() as GoalRow[];
-	if (!rows.length) return [];
+	const rows = db
+		.prepare("SELECT * FROM goals ORDER BY priority, source <> 'reserve', deadline IS NULL, deadline, id")
+		.all() as GoalRow[];
+	const capacity = savingCapacity(db);
+	if (!rows.length) return { saving_capacity: capacity, goals: [] };
 	const cm = currentMonth();
-	const plan = reservePlan(db, cm);
-	const surplus = toCents(plan.month_surplus);
+	const reserve = reserveSources(db).reduce((a, x) => a + x.value, 0);
 	const accounts = new Map(accountBalances(db, true).map((a) => [a.id, a]));
-	return rows.map((g) => {
+	const base = rows.map((g) => {
 		const account = g.account_id != null ? accounts.get(g.account_id) : undefined;
-		const current =
-			g.source === "reserve" ? toCents(plan.current) : g.source === "account" ? (account?.balance ?? 0) : g.saved;
+		const current = g.source === "reserve" ? reserve : g.source === "account" ? (account?.balance ?? 0) : g.saved;
 		const gap = Math.max(0, g.target - current);
-		const monthsLeft = g.deadline ? monthsBetween(cm, g.deadline).length : null;
-		const needed = gap === 0 ? 0 : monthsLeft == null ? null : monthsLeft === 0 ? gap : gap / monthsLeft;
+		const monthsLeft = g.deadline_mode === "fixed" && g.deadline ? monthsBetween(cm, g.deadline).length : null;
+		const needed = monthsLeft == null ? null : gap === 0 ? 0 : monthsLeft === 0 ? gap : gap / monthsLeft;
+		return { g, account, current, gap, monthsLeft, needed };
+	});
+	const cap = toCents(capacity.monthly_capacity);
+	const free = Math.max(0, cap - base.reduce((s, x) => s + (x.needed ?? 0), 0));
+	let fixedSoFar = 0;
+	let offset = 0;
+	const goals = base.map(({ g, account, current, gap, monthsLeft, needed }) => {
+		let monthly = needed;
+		let deadline = g.deadline_mode === "fixed" ? g.deadline : null;
+		let months: number | null = monthsLeft;
+		let starts: string | null = null;
+		let onTrack: boolean | null = null;
+		let warning: string | null = null;
+		if (g.deadline_mode === "fixed") {
+			fixedSoFar += needed ?? 0;
+			onTrack = fixedSoFar <= cap;
+			if (monthsLeft === 0 && gap > 0) warning = "Prazo vencido sem atingir a meta.";
+			else if (!onTrack) {
+				warning = `Guardar ${brl(needed ?? 0)}/mês aqui (somado às metas antes dela) passa a folga de ${brl(cap)}/mês e deixa o caixa no vermelho.`;
+			}
+		} else if (g.deadline_mode === "auto") {
+			if (gap === 0) {
+				monthly = 0;
+				months = 0;
+			} else if (free > 0) {
+				monthly = free;
+				months = Math.ceil(gap / free);
+				starts = addMonths(cm, offset);
+				deadline = addMonths(cm, offset + months - 1);
+				offset += months;
+			} else {
+				warning = "Sem folga no caixa para esta meta agora (depois das contas e das metas com prazo fixo).";
+			}
+		}
 		return {
 			id: g.id,
 			name: g.name,
 			target: r(g.target),
-			deadline: g.deadline,
+			deadline_mode: g.deadline_mode,
+			priority: g.priority,
+			deadline,
+			estimated: g.deadline_mode === "auto",
 			source: g.source,
 			account: account?.name ?? null,
 			current: r(current),
 			gap: r(gap),
 			progress_pct: Math.min(100, Math.round((current / g.target) * 1000) / 10),
-			months_left: monthsLeft,
-			monthly_needed: needed == null ? null : r(needed),
-			month_surplus: r(surplus),
-			on_track: needed == null ? null : surplus >= needed,
-			months_at_current_surplus: gap === 0 ? 0 : surplus > 0 ? Math.ceil(gap / surplus) : null,
-			warning: monthsLeft === 0 && gap > 0 ? "Prazo vencido sem atingir a meta." : null,
+			months_left: months,
+			monthly_needed: monthly == null ? null : r(monthly),
+			starts_month: starts,
+			on_track: onTrack,
+			warning,
 			notes: g.notes,
 		};
 	});
+	return { saving_capacity: capacity, goals };
 }
 
 /** Quanto sobra no mês: resultado da PJ que pode virar distribuição de lucros e a sobra da PF. */

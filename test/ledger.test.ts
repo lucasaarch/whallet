@@ -422,9 +422,43 @@ describe("metas, limites e lembretes", () => {
 		const manual = await call("upsert_goal", { name: "Viagem", target: 6000, deadline: "2027-03", saved: 1000 });
 		assert.equal(manual.monthly_needed, 1000);
 		await assert.rejects(call("upsert_goal", { name: "X", target: 1, source: "account" }), /informe account/);
-		assert.equal((await call("list_goals")).length, 2);
+		assert.equal((await call("list_goals")).goals.length, 2);
 		await call("delete_goal", { name: "viagem" });
-		assert.equal((await call("list_goals")).length, 1);
+		assert.equal((await call("list_goals")).goals.length, 1);
+	});
+
+	test("prazo da meta: fixo, automático pela folga do caixa e sem prazo", async () => {
+		const rec = { account: "Nubank PF" };
+		await call("create_recurring", { ...rec, type: "income", amount: 5000, day_of_month: 20, description: "Renda" });
+		await call("create_recurring", { ...rec, type: "expense", amount: 2000, day_of_month: 10, description: "Contas" });
+		// caixa 14.000 + 3.000/mês: guardar c/mês sem ficar negativo em 12 meses = (14.000 + 12 × 3.000) ÷ 12
+		const { saving_capacity } = await call("list_goals");
+		assert.equal(saving_capacity.monthly_capacity, 4166.66);
+		assert.equal(saving_capacity.avg_monthly_leftover, 3000);
+
+		await call("upsert_goal", { name: "Viagem", target: 6000, months: 3 });
+		await call("upsert_goal", { name: "Reserva", target: 25000, source: "reserve", deadline_mode: "auto" });
+		await call("upsert_goal", { name: "Carro", target: 10000, deadline_mode: "auto", priority: 2 });
+		await call("upsert_goal", { name: "Casa", target: 100000 });
+		const goals = Object.fromEntries((await call("list_goals")).goals.map((g: { name: string }) => [g.name, g]));
+		assert.equal(goals.Viagem.deadline_mode, "fixed");
+		assert.equal(goals.Viagem.monthly_needed, 2000);
+		assert.equal(goals.Viagem.on_track, true);
+		// folga 4.166,66 − 2.000 da viagem = 2.166,66/mês; reserva falta 22.000 → 11 meses
+		assert.equal(goals.Reserva.monthly_needed, 2166.66);
+		assert.equal(goals.Reserva.months_left, 11);
+		assert.equal(goals.Reserva.deadline, "2027-09");
+		// o carro começa depois da reserva
+		assert.equal(goals.Carro.starts_month, "2027-10");
+		assert.equal(goals.Carro.deadline, "2028-02");
+		assert.equal(goals.Casa.deadline_mode, "none");
+		assert.equal(goals.Casa.monthly_needed, null);
+		assert.equal(goals.Casa.gap, 100000);
+
+		await assert.rejects(call("upsert_goal", { name: "Casa", deadline_mode: "fixed" }), /informe deadline/);
+		const none = await call("upsert_goal", { name: "Viagem", deadline: null });
+		assert.equal(none.deadline_mode, "none");
+		assert.equal(none.deadline, null);
 	});
 
 	test("sobra do mês: lucro distribuível da PJ e o que fica na PF", async () => {

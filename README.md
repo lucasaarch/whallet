@@ -107,7 +107,11 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
   vai `invest_share` para investimentos e o resto fica livre (`distribution`). Com IA, o Grok revisa e explica.
 - **Sobra PF + PJ** (`month_leftover`): resultado da PJ no mês − pró-labore/lucros já pagos, limitado ao caixa
   previsto da PJ, é o lucro distribuível; ao lado, a sobra da PF. Pró-labore não é calculado.
-- **Metas** com prazo: progresso pela reserva, pelo saldo de uma conta ou manual; mostra quanto guardar por mês.
+- **Metas**: progresso pela reserva, pelo saldo de uma conta ou manual. Prazo `fixed` (data ou meses): quanto
+  guardar por mês. `auto`: a folga do caixa (quanto dá para guardar por mês sem o caixa PF + PJ ficar negativo em
+  nenhum dos próximos 12 meses, depois de contas, recorrências, faturas e média dos variáveis), menos o que as
+  metas fixas pedem, vai para as metas automáticas uma por vez, por `priority` (empate: reserva primeiro), e dá o
+  prazo estimado. `none`: só progresso e quanto falta. `list_goals` mostra a folga em `saving_capacity`.
 - **Lembretes** (`upcoming_bills`): pendentes a pagar/receber (com atrasados), recorrências não lançadas, faturas
   a vencer e alertas de limite.
 

@@ -1115,18 +1115,34 @@ export const actions: Action[] = [
 	// ---------- Metas ----------
 	action(
 		"list_goals",
-		"Metas com prazo: quanto falta, quanto guardar por mês até o prazo e se a sobra atual dá conta.",
+		"Metas e a folga do caixa (saving_capacity): quanto dá para guardar por mês sem o caixa PF + PJ ficar negativo depois de contas, recorrências e faturas. Prazo fixed: quanto guardar por mês até o prazo. auto: valor por mês e prazo estimado pela folga, por prioridade. none: só progresso e quanto falta.",
 		{},
 		({ db }) => goalsStatus(db),
 		{ readOnly: true },
 	),
 	action(
 		"upsert_goal",
-		"Cria ou altera uma meta (pelo nome). O progresso vem da reserva (source=reserve), do saldo de uma conta (source=account) ou do valor informado em saved (source=manual).",
+		"Cria ou altera uma meta (pelo nome). O progresso vem da reserva (source=reserve), do saldo de uma conta (source=account) ou do valor informado em saved (source=manual). Prazo: fixed (deadline ou months), auto (o sistema estima pela folga do caixa) ou none.",
 		{
 			name: z.string().min(1).max(100),
 			target: money("Meta").optional().describe("Valor da meta em reais (obrigatório ao criar)"),
-			deadline: month("Prazo").nullable().optional().describe("Mês do prazo (AAAA-MM); null tira o prazo"),
+			deadline_mode: z
+				.enum(["fixed", "auto", "none"])
+				.optional()
+				.describe(
+					"fixed = prazo informado (padrão com deadline/months), auto = o sistema calcula valor e prazo pela folga do caixa, none = sem prazo (padrão sem deadline)",
+				),
+			priority: z
+				.number()
+				.int()
+				.min(1)
+				.max(100)
+				.optional()
+				.describe("Ordem em que as metas auto recebem a folga (1 primeiro; empate: reserva primeiro)"),
+			deadline: month("Prazo")
+				.nullable()
+				.optional()
+				.describe("Mês do prazo (AAAA-MM), com prazo fixo; null tira o prazo"),
 			months: z
 				.number()
 				.int()
@@ -1141,9 +1157,13 @@ export const actions: Action[] = [
 		},
 		({ db }, i) => {
 			const existing = db.prepare("SELECT * FROM goals WHERE name = ? COLLATE NOCASE").get(i.name) as
-				| { id: number; source: string; account_id: number | null }
+				| { id: number; source: string; account_id: number | null; deadline: string | null; deadline_mode: string }
 				| undefined;
-			const deadline = i.months ? addMonths(currentMonth(), i.months - 1) : i.deadline;
+			const given = i.months ? addMonths(currentMonth(), i.months - 1) : i.deadline;
+			const mode =
+				i.deadline_mode ?? (given ? "fixed" : i.deadline === null ? "none" : (existing?.deadline_mode ?? "none"));
+			const deadline = mode === "fixed" ? (given ?? existing?.deadline ?? null) : null;
+			if (mode === "fixed" && !deadline) throw new UserError("Com prazo fixo, informe deadline (AAAA-MM) ou months.");
 			const source = i.source ?? existing?.source ?? "manual";
 			const accountRef = i.account != null ? getAccount(db, i.account).id : (existing?.account_id ?? null);
 			const account_id = source === "account" ? accountRef : null;
@@ -1152,6 +1172,8 @@ export const actions: Action[] = [
 				updateRow(db, "goals", existing.id, {
 					target: cents(i.target),
 					deadline,
+					deadline_mode: mode,
+					priority: i.priority,
 					source,
 					account_id,
 					saved: cents(i.saved),
@@ -1160,10 +1182,20 @@ export const actions: Action[] = [
 			} else {
 				if (i.target == null) throw new UserError("Para criar a meta, informe target.");
 				db.prepare(
-					"INSERT INTO goals (name, target, deadline, source, account_id, saved, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
-				).run(i.name, toCents(i.target), deadline ?? null, source, account_id, toCents(i.saved ?? 0), i.notes ?? null);
+					"INSERT INTO goals (name, target, deadline, deadline_mode, priority, source, account_id, saved, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				).run(
+					i.name,
+					toCents(i.target),
+					deadline,
+					mode,
+					i.priority ?? 1,
+					source,
+					account_id,
+					toCents(i.saved ?? 0),
+					i.notes ?? null,
+				);
 			}
-			return goalsStatus(db).find((g) => g.name.toLowerCase() === i.name.toLowerCase());
+			return goalsStatus(db).goals.find((g) => g.name.toLowerCase() === i.name.toLowerCase());
 		},
 	),
 	action(
