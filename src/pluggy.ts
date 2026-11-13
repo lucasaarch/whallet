@@ -56,7 +56,6 @@ export type Pluggy = {
 };
 
 const KEY_TTL_MS = 110 * 60 * 1000; // a apiKey vale 2 h
-const PAGE_SIZE = 500; // máximo da API
 
 /** Cliente mínimo da API do Pluggy (Open Finance). Nenhuma mensagem de erro carrega o segredo ou a apiKey. */
 export function createPluggy(opts: {
@@ -126,18 +125,20 @@ export function createPluggy(opts: {
 		item: (id) => get<PluggyItem>(`/items/${encodeURIComponent(id)}`),
 		accounts: (itemId) => list<PluggyAccount>("/accounts", { itemId }),
 		bills: (accountId) => list<PluggyBill>("/bills", { accountId }),
+		// v2: paginação por cursor (`next`), mais recentes primeiro e sem filtro de data no servidor; o filtro é aqui
+		// (dia da data em UTC, como o /transactions antigo fazia) e a leitura para quando passa de `from`.
 		async transactions(accountId, from, to) {
 			const all: PluggyTransaction[] = [];
-			for (let page = 1; ; page++) {
-				const data = await get<{ totalPages?: number; results?: PluggyTransaction[] }>("/transactions", {
+			let after: string | undefined;
+			for (;;) {
+				const data = await get<{ next?: string | null; results?: PluggyTransaction[] }>("/v2/transactions", {
 					accountId,
-					from,
-					to,
-					pageSize: PAGE_SIZE,
-					page,
+					after,
 				});
-				all.push(...(data.results ?? []));
-				if (!data.results?.length || page >= (data.totalPages ?? 1)) return all;
+				const results = data.results ?? [];
+				all.push(...results.filter((t) => t.date.slice(0, 10) >= from && (!to || t.date.slice(0, 10) <= to)));
+				after = data.next ? (new URLSearchParams(data.next.split("?").pop()).get("after") ?? undefined) : undefined;
+				if (!after || !results.length || (results.at(-1)?.date.slice(0, 10) ?? "") < from) return all;
 			}
 		},
 	};

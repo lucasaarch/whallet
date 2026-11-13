@@ -59,21 +59,19 @@ export function fakePluggy(bank: FakeBank): Hono {
 		const results = bank.bills[c.req.query("accountId") ?? ""] ?? [];
 		return c.json({ total: results.length, totalPages: 1, page: 1, results });
 	});
-	app.get("/transactions", (c) => {
-		const { accountId = "", from, to } = c.req.query();
-		const asked = Number(c.req.query("pageSize") ?? 20);
-		if (asked > 500) return c.json({ code: 400, message: "pageSize must be <= 500" }, 400);
-		const size = bank.pageSize ?? asked;
-		const page = Number(c.req.query("page") ?? 1);
-		const all = (bank.transactions[accountId] ?? []).filter((t) => {
-			const day = t.date.slice(0, 10);
-			return (!from || day >= from) && (!to || day <= to);
-		});
+	// Como o real: o /transactions antigo responde 410; o v2 pagina por cursor, mais recentes primeiro, sem filtro de data.
+	app.get("/transactions", (c) => c.json({ code: 410, message: "Use GET /v2/transactions" }, 410));
+	app.get("/v2/transactions", (c) => {
+		const { accountId = "", after, ...rest } = c.req.query();
+		const extra = Object.keys(rest);
+		if (extra.length) return c.json({ code: 400, message: `property ${extra[0]} should not exist` }, 400);
+		const size = bank.pageSize ?? 500;
+		const all = [...(bank.transactions[accountId] ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+		const start = after ? Number(after) : 0;
+		const end = start + size;
 		return c.json({
-			total: all.length,
-			totalPages: Math.max(1, Math.ceil(all.length / size)),
-			page,
-			results: all.slice((page - 1) * size, page * size),
+			results: all.slice(start, end),
+			next: end < all.length ? `?accountId=${accountId}&after=${end}` : null,
 		});
 	});
 	return app;

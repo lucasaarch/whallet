@@ -129,6 +129,10 @@ describe("cliente do Pluggy", () => {
 		const api = client();
 		assert.equal((await api.accounts("item-pf")).length, 2);
 		assert.equal((await api.transactions(PF, "2026-10-01")).length, 5);
+		// v2 sem filtro de data no servidor: o cliente filtra e para de paginar ao passar de `from`
+		bank.transactions[PF].push(debit("velho", "2026-09-30", 9), debit("depois", "2026-11-20", 8));
+		const window = await api.transactions(PF, "2026-10-01", "2026-11-10");
+		assert.deepEqual(window.map((t) => t.id).sort(), ["t1", "t2", "t3", "t4", "t5"]);
 		assert.equal(bank.authCalls, before + 1);
 		bank.apiKey = null; // venceu
 		assert.equal((await api.item("item-pf")).connector?.name, "Inter");
