@@ -187,7 +187,7 @@ Regras da importação:
   ou depois, na seguinte. O "mês da fatura" é o mês do vencimento. Parcelado vira N lançamentos, um por fatura.
   Pagar a fatura (`pay_card_invoice`) tira o dinheiro da conta sem contar despesa de novo. Se as compras não foram
   lançadas, lance o pagamento como despesa na conta com a categoria `Fatura de cartão (sem detalhe)`.
-- **Limite do cartão** = `credit_limit` + saldo do investimento em `collateral_account` (ex.: CDB Mais Limite).
+- **Limite do cartão** = `credit_limit` + o que foi aplicado no investimento em `collateral_account` (ex.: CDB Mais Limite): aportes − resgates, sem o rendimento e nunca mais que o saldo.
   O uso previsto (faturas abertas + recorrências no cartão até o próximo vencimento) acima do limite gera aviso com
   quanto investir a mais.
 - **Saldo da conta** = saldo inicial + lançamentos pagos. Pendentes (data futura, recorrências do mês) não mexem no

@@ -792,7 +792,24 @@ export function reservePlan(db: Db, month = currentMonth()) {
 }
 
 /**
- * Limite do cartão = limite próprio + saldo do investimento que o garante (ex.: CDB Mais Limite).
+ * Quanto do investimento garante o limite: só o aplicado (saldo inicial + aportes − resgates), nunca o rendimento,
+ * e nunca mais que o saldo (uma perda ou um IR sai dele).
+ */
+function guaranteedAmount(db: Db, account: { id: number; balance: number }) {
+	const { principal } = db
+		.prepare(
+			`SELECT a.initial_balance + COALESCE(SUM(CASE
+				WHEN t.type = 'transfer_in' THEN t.amount WHEN t.type = 'transfer_out' THEN -t.amount END), 0) AS principal
+			FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id AND t.status = 'paid'
+			WHERE a.id = ? GROUP BY a.id`,
+		)
+		.get(account.id) as { principal: number };
+	return Math.max(0, Math.min(account.balance, principal));
+}
+
+/**
+ * Limite do cartão = limite próprio + o que foi aplicado no investimento que o garante (ex.: CDB Mais Limite),
+ * sem o rendimento.
  * Uso previsto = faturas em aberto + recorrências no cartão até o próximo vencimento.
  */
 export function cardLimit(db: Db, card: CardRow) {
@@ -801,7 +818,7 @@ export function cardLimit(db: Db, card: CardRow) {
 			? accountBalances(db, true).find((a) => a.id === card.collateral_account_id)
 			: undefined;
 	if (card.credit_limit == null && !collateral) return null;
-	const guaranteed = Math.max(0, collateral?.balance ?? 0);
+	const guaranteed = collateral ? guaranteedAmount(db, collateral) : 0;
 	const limit = (card.credit_limit ?? 0) + guaranteed;
 	const open = invoices(db, { card: card.id }).filter((i) => i.remaining > 0);
 	const used = open.reduce((s, i) => s + i.remaining, 0);

@@ -413,6 +413,34 @@ describe("metas, limites e lembretes", () => {
 		assert.match(bills.card_limit_alerts[0], /invista mais R\$ 200,00 em CDB Mais Limite/);
 	});
 
+	test("garantia do cartão conta só o aplicado: rendimento não vira limite", async () => {
+		await call("create_account", { name: "CDB PJ", scope: "pj", kind: "investment" });
+		await call("create_card", {
+			name: "Cartão PJ",
+			scope: "pj",
+			closing_day: 3,
+			due_day: 10,
+			collateral_account: "CDB PJ",
+		});
+		const move = (from: string, to: string, amount: number) =>
+			call("create_transfer", { from, to, amount, date: "2026-11-06" });
+		await move("Nubank PF", "CDB PJ", 1456);
+		await move("CDB PJ", "Nubank PF", 456);
+		await call("create_transaction", {
+			type: "income",
+			amount: 0.57,
+			date: "2026-11-13",
+			account: "CDB PJ",
+			description: "Rendimento",
+		});
+		const card = async () => (await call("list_cards")).find((c: { name: string }) => c.name === "Cartão PJ");
+		assert.equal((await card()).limit_check.limit, 1000);
+		assert.equal((await card()).limit_check.collateral_balance, 1000);
+		// Resgate sai do aplicado (conta conservadora): 1000 − 100 = 900, o rendimento segue fora.
+		await move("CDB PJ", "Nubank PF", 100);
+		assert.equal((await card()).limit_check.limit, 900);
+	});
+
 	test("lembretes: pendentes atrasados e a vencer, faturas e recorrências", async () => {
 		await expense(80, "2026-11-10", { status: "pending", description: "Luz" });
 		await expense(120, "2026-12-05", { status: "pending", description: "Internet" });
