@@ -10,8 +10,16 @@ apagável (sem enum, namespace ou parameter properties) e imports com extensão 
 - `src/actions.ts` — **uma lista de ações** que vira as ferramentas MCP e a API REST (`src/server.ts`). Ação nova
   entra só aqui.
 - `src/ai.ts` — cliente do Grok (xAI, chat completions com JSON schema).
+- `src/session.ts` — login fixo da UI (`UI_USERNAME`/`UI_PASSWORD`): cookie assinado, sem estado no servidor.
+- `web/` — UI (Next.js 16, App Router, `output: "export"`, Tailwind 4, só tema escuro). Projeto npm à parte; o
+  build gera `web/out`, que o `src/server.ts` serve na raiz. Sem código de servidor no Next: tudo é componente de
+  cliente que chama `/api/<ação>` por `web/src/lib/api.ts` (cookie de sessão). Telas em `web/src/app/(app)/`,
+  peças comuns em `web/src/components/`, formatos pt-BR em `web/src/lib/format.ts`, tipos das respostas em
+  `web/src/lib/types.ts`. Ação nova no back-end não precisa de nada no front além da tela que a usa.
 
 Regras: dinheiro em centavos no banco, reais na entrada/saída (`toCents`/`toReais`). Erro para o usuário é
 `UserError` (mensagem em pt-BR). Textos e descrições em pt-BR; identificadores em inglês.
 
-Antes de subir: `npm run lint && npm run typecheck && npm test`. Testes usam `WHALLET_TODAY` para fixar a data.
+Antes de subir: `npm run lint && npm run typecheck && npm test` e, se mexeu em `web/`,
+`npm --prefix web run typecheck && npm --prefix web run build`. Testes usam `WHALLET_TODAY` para fixar a data.
+O Biome da raiz cobre `web/` também. Nunca commite `web/out`, `web/.next` nem `node_modules`.

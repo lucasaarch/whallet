@@ -2,7 +2,7 @@
 
 Back-end financeiro pessoal **MCP-first** para quem trabalha como PJ e também tem vida financeira na PF.
 A ideia é usar por uma IA (Claude, Jian, Cursor…) conectada ao servidor MCP; a mesma coisa existe como API REST
-para consultar sem IA.
+para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio back-end.
 
 - Contas PF e PJ, cartões (meus ou de outra pessoa) com fechamento e vencimento, parcelamento.
 - Receitas e despesas com categoria, fixo × variável, estabelecimento; transferências PJ → PF (pró-labore, lucros).
@@ -18,7 +18,8 @@ Node 24 roda o TypeScript direto (sem build). Banco SQLite (`node:sqlite`), um a
 
 ```bash
 npm install
-cp .env.example .env   # preencha API_TOKEN e XAI_API_KEY
+cp .env.example .env   # preencha API_TOKEN, XAI_API_KEY e UI_PASSWORD
+npm --prefix web ci && npm --prefix web run build   # só se quiser a UI web (gera web/out)
 node --env-file=.env src/index.ts
 ```
 
@@ -30,6 +31,9 @@ node --env-file=.env src/index.ts
 | `DATABASE_PATH` | Padrão `./data/whallet.db` (no Docker, `/data/whallet.db` — monte um volume).                                   |
 | `PORT`          | Padrão `8080`.                                                                                                  |
 | `WHALLET_TZ`    | Fuso para "hoje". Padrão `America/Sao_Paulo`.                                                                   |
+| `UI_USERNAME`   | Usuário da UI web. Padrão `admin`.                                                                              |
+| `UI_PASSWORD`   | Senha da UI web. Sem ela o login fica desligado (a API e o MCP seguem pelo token).                              |
+| `WEB_DIR`       | Pasta do export estático da UI. Padrão `./web/out`; se não existir, sobe só a API.                              |
 
 ## Conectar a IA (MCP)
 
@@ -60,6 +64,33 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 - `POST /api/<ação>` com o corpo JSON.
 - `GET /api/<ação>?param=valor` só para ações de leitura (ex.: `/api/monthly_summary?month=2026-11&scope=pf`).
 - `GET /health` sem token.
+
+## UI web
+
+Next.js (App Router) com `output: "export"` em `web/`: o build gera `web/out`, HTML/JS estático que o back-end serve
+na raiz do mesmo domínio (`/`), ao lado de `/api`, `/mcp` e `/health`. Só tema escuro, pensada para o celular e
+boa no desktop.
+
+- **Login**: um usuário fixo (`UI_USERNAME` / `UI_PASSWORD`). `POST /auth/login` devolve o cookie `whallet_session`
+  (HttpOnly, SameSite=Strict, Secure em HTTPS, assinado com HMAC, 30 dias); `POST /auth/logout` apaga; `GET /auth/me`
+  diz se há sessão. Com o cookie, `/api` aceita as chamadas da UI sem o token; o `/mcp` continua só com o token.
+  Trocar `API_TOKEN`, usuário ou senha derruba as sessões. O login aceita 10 tentativas erradas a cada 15 minutos
+  por IP.
+- **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
+  metas), Relatórios (resumo, DRE, tendências, projeção, patrimônio), Assistente (pergunta à IA e leitura de
+  comprovante) e Configurações.
+
+Desenvolver a UI com recarga automática (a API precisa estar no ar, com `UI_PASSWORD` definida):
+
+```bash
+node --env-file=.env src/index.ts            # API em http://localhost:8080
+npm --prefix web ci
+npm --prefix web run dev                     # UI em http://localhost:3000
+WHALLET_API=http://localhost:9090 npm --prefix web run dev   # se a API estiver em outro endereço
+```
+
+No `next dev`, `/api` e `/auth` vão por proxy para `WHALLET_API` (padrão `http://localhost:8080`); em produção não
+há proxy, é tudo o mesmo servidor. A imagem Docker já faz o build da UI (estágio `web`) e copia `web/out`.
 
 ## Ferramentas
 
@@ -120,5 +151,7 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 ```bash
 npm test          # node:test
 npm run typecheck # tsc
-npm run lint      # biome
+npm run lint      # biome (inclui web/)
+npm --prefix web run typecheck
+npm --prefix web run build
 ```
