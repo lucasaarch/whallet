@@ -705,16 +705,21 @@ type GoalRow = {
 /**
  * Quanto dá para guardar por mês sem o caixa (PF + PJ, sem as contas de investimento) ficar negativo em
  * nenhum dos próximos `months` meses, depois de contas, recorrências, faturas e média dos variáveis.
- * Guardando c por mês a partir deste, no mês i (0 = atual) saíram (i + 1) × c: c = min(saldo_i ÷ (i + 1)).
+ * Se o caixa já fica negativo em algum mês mesmo sem guardar nada, guardar só começa depois do último mês
+ * negativo (s). Guardando c por mês a partir de s, no mês i saíram (i − s + 1) × c: c = min(saldo_i ÷ (i − s + 1)).
  */
 export function savingCapacity(db: Db, months = 12) {
 	const p = cashflowProjection(db, months, "all");
 	const balances = p.months.map((m) => toCents(m.projected_balance));
-	const capacity = Math.max(0, Math.floor(Math.min(...balances.map((b, i) => b / (i + 1)))));
+	const start = balances.findLastIndex((b) => b < 0) + 1;
+	const rest = balances.slice(start);
+	const capacity = rest.length ? Math.max(0, Math.floor(Math.min(...rest.map((b, i) => b / (i + 1))))) : 0;
+	const startMonth = start < months ? p.months[start].month : null;
 	const low = balances.indexOf(Math.min(...balances));
 	const leftovers = p.months.map((m) => toCents(m.net));
 	return {
 		monthly_capacity: r(capacity),
+		starts_month: capacity ? startMonth : null,
 		horizon_months: months,
 		avg_monthly_leftover: r(leftovers.reduce((a, b) => a + b, 0) / leftovers.length),
 		lowest_projected_balance: r(balances[low]),
@@ -726,9 +731,13 @@ export function savingCapacity(db: Db, months = 12) {
 			leftover: m.net,
 			projected_balance: m.projected_balance,
 		})),
-		warning: capacity
-			? null
-			: `Sem folga para guardar: o caixa previsto chega a ${brl(balances[low])} em ${p.months[low].month}.`,
+		warning: start
+			? `O caixa previsto fica negativo (mínimo de ${brl(balances[low])} em ${p.months[low].month}) mesmo sem guardar nada: cubra isso primeiro. ${
+					capacity ? `Guardar só a partir de ${startMonth}.` : "Não há folga para guardar no horizonte."
+				}`
+			: capacity
+				? null
+				: "Sem folga para guardar sem deixar o caixa no vermelho.",
 		notes: [
 			"Caixa consolidado PF + PJ (o dinheiro da PJ chega à PF como distribuição de lucros).",
 			"Sobra do mês = entradas − contas, recorrências, faturas previstas e média dos gastos variáveis.",
@@ -762,7 +771,8 @@ export function goalsStatus(db: Db) {
 	const cap = toCents(capacity.monthly_capacity);
 	const free = Math.max(0, cap - base.reduce((s, x) => s + (x.needed ?? 0), 0));
 	let fixedSoFar = 0;
-	let offset = 0;
+	// As metas automáticas começam quando a folga começa (depois de um mês negativo, se houver).
+	let offset = capacity.starts_month ? monthsBetween(cm, capacity.starts_month).length - 1 : 0;
 	const goals = base.map(({ g, account, current, gap, monthsLeft, needed }) => {
 		let monthly = needed;
 		let deadline = g.deadline_mode === "fixed" ? g.deadline : null;

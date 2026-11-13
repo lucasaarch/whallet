@@ -455,10 +455,32 @@ describe("metas, limites e lembretes", () => {
 		assert.equal(goals.Casa.monthly_needed, null);
 		assert.equal(goals.Casa.gap, 100000);
 
+		assert.equal(saving_capacity.starts_month, "2026-11");
 		await assert.rejects(call("upsert_goal", { name: "Casa", deadline_mode: "fixed" }), /informe deadline/);
 		const none = await call("upsert_goal", { name: "Viagem", deadline: null });
 		assert.equal(none.deadline_mode, "none");
 		assert.equal(none.deadline, null);
+	});
+
+	test("mês com caixa negativo: guardar só começa depois dele", async () => {
+		// caixa 14.000; dez/26 −20.000 (fica −6.000); jan/27 +10.000 (fica 4.000 até o fim)
+		await expense(20000, "2026-12-10", { status: "pending" });
+		await call("create_transaction", {
+			type: "income",
+			amount: 10000,
+			date: "2027-01-05",
+			account: "Nubank PF",
+			description: "Nota",
+			status: "pending",
+		});
+		const { saving_capacity: c } = await call("list_goals");
+		assert.equal(c.starts_month, "2027-01");
+		assert.equal(c.monthly_capacity, 400); // 4.000 ÷ 10 meses (jan a out)
+		assert.equal(c.lowest_month, "2026-12");
+		assert.match(c.warning, /negativo.*R\$ -6000,00.*a partir de 2027-01/);
+		const goal = await call("upsert_goal", { name: "Fundo", target: 800, deadline_mode: "auto" });
+		assert.equal(goal.starts_month, "2027-01");
+		assert.equal(goal.deadline, "2027-02");
 	});
 
 	test("sobra do mês: lucro distribuível da PJ e o que fica na PF", async () => {
