@@ -156,8 +156,9 @@ Regras da importação:
 - **Transferência entre contas vinculadas** (mesmo valor, até 1 dia de diferença) vira transferência do livro, sem
   contar como gasto ou receita. PJ → PF fica em `needs_review` até receber a categoria (`Pró-labore` ou
   `Distribuição de lucros`).
-- **`needs_review`** (o dono decide; nada é gravado para esses): dois candidatos no casamento, aplicação e resgate
-  de investimento, pagamento de fatura sem cartão certo, retirada PJ → PF sem categoria.
+- **`needs_review`** (o dono decide): dois candidatos no casamento, aplicação e resgate de investimento e pagamento
+  de fatura sem cartão certo não são gravados e voltam a cada sincronização até serem resolvidos; a retirada PJ → PF
+  é gravada como transferência e fica na lista até receber a categoria.
 - **Depois de importado**: o Whallet só muda o que o banco mudou (valor, data, fatura, confirmação de pendente); o
   que o dono editou (descrição, categoria) fica. O que some do banco é listado em `vanished` e nada é apagado.
 - **Categoria** pela categoria do Pluggy e pela descrição; sem pista, `Outras despesas` / `Outras receitas`.
