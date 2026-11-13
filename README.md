@@ -83,7 +83,7 @@ boa no desktop.
   diz se há sessão. Com o cookie, `/api` aceita as chamadas da UI sem o token; o `/mcp` continua só com o token.
   Trocar `API_TOKEN`, usuário ou senha derruba as sessões. O login aceita 10 tentativas erradas a cada 15 minutos
   por IP.
-- **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
+- **Telas**: Início, Lançamentos, Previsão (o mês item a item), Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
   metas), Banco (conexões, vínculos, pré-visualização e importação), Relatórios (resumo, DRE, tendências,
   projeção, patrimônio) e Configurações. O formulário de novo
   lançamento tem "Ler comprovante": a IA preenche os campos e você confere antes de salvar.

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, Check, Plus, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SelectField } from "@/components/picker";
 import { EditTxSheet, OriginSelect, originRef, TransferSheet } from "@/components/tx-form";
@@ -14,13 +15,14 @@ import {
 	Load,
 	Money,
 	MonthNav,
+	Notice,
 	PageHeader,
 	ScopeSwitch,
 } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { currentMonth, dayLong } from "@/lib/format";
 import { useApi, useStore } from "@/lib/store";
-import type { ScopeFilter, Tx } from "@/lib/types";
+import type { MonthForecast, ScopeFilter, Tx } from "@/lib/types";
 
 const STATUSES = [
 	{ value: "", label: "Todas" },
@@ -56,6 +58,15 @@ export default function TransactionsPage() {
 		status: status || undefined,
 		search: search || undefined,
 	});
+	// Recorrência só vira lançamento no mês corrente: nos meses à frente, avisa o que ainda vai aparecer.
+	const forecast = useApi<MonthForecast>(month > currentMonth() ? "month_forecast" : null, { month, scope });
+	const notPosted = forecast.data
+		? [
+				...forecast.data.income,
+				...forecast.data.expenses,
+				...forecast.data.card_invoices.flatMap((i) => i.items),
+			].filter((x) => x.status === "forecast").length
+		: 0;
 	const activeFilters = [origin, category, status].filter(Boolean).length;
 	const names = [...new Set(store.categories.map((c) => c.name))].sort((a, b) => a.localeCompare(b, "pt-BR"));
 
@@ -124,6 +135,21 @@ export default function TransactionsPage() {
 					<SelectField label="Situação" value={status} onValue={setStatus} options={STATUSES} />
 				</div>
 			</div>
+
+			{notPosted > 0 && (
+				<div className="mb-4">
+					<Notice tone="info">
+						{notPosted} {notPosted === 1 ? "recorrência ainda não lançada" : "recorrências ainda não lançadas"} neste
+						mês —{" "}
+						<Link
+							href={`/previsao/?month=${month}`}
+							className="font-medium text-accent underline-offset-2 hover:underline"
+						>
+							veja em Previsão
+						</Link>
+					</Notice>
+				</div>
+			)}
 
 			<Load state={list} rows={8}>
 				{({ transactions: items }) => {

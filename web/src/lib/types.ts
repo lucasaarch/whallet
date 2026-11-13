@@ -205,6 +205,49 @@ export type Projection = {
 	assumptions: string[];
 };
 
+export type ForecastItem = {
+	id: number | null;
+	recurring_id: number | null;
+	type: "income" | "expense";
+	date: string;
+	description: string;
+	amount: number;
+	scope: Scope;
+	account: string | null;
+	card: string | null;
+	category: string | null;
+	/** paid = pago/recebido (ou lançado no cartão); pending = lançado e em aberto; forecast = recorrência ainda não lançada. */
+	status: "paid" | "pending" | "forecast";
+	installment: string | null;
+};
+
+export type ForecastInvoice = {
+	card_id: number;
+	card: string;
+	month: string;
+	due_date: string;
+	total: number;
+	paid: number;
+	remaining: number;
+	items: ForecastItem[];
+};
+
+export type MonthForecast = {
+	month: string;
+	scope: ScopeFilter;
+	is_past: boolean;
+	income: ForecastItem[];
+	expenses: ForecastItem[];
+	card_invoices: ForecastInvoice[];
+	variable_estimate: { income: number; expenses: number; months: string[]; warning: string | null } | null;
+	totals: {
+		inflow: { realized: number; upcoming: number; estimate: number; total: number };
+		outflow: { realized: number; upcoming: number; estimate: number; total: number };
+		net: number;
+		projected_balance: number | null;
+	};
+};
+
 export type NetWorth = {
 	scope: ScopeFilter;
 	net_worth: number;

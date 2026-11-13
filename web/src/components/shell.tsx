@@ -3,6 +3,7 @@
 import {
 	ArrowLeftRight,
 	Building2,
+	CalendarClock,
 	ChartColumn,
 	CheckCircle2,
 	CreditCard,
@@ -39,6 +40,7 @@ const PRIMARY: NavItem[] = [
 const SECONDARY: NavItem[] = [
 	{ href: "/contas/", label: "Contas", icon: Landmark },
 	{ href: "/banco/", label: "Banco", icon: Building2 },
+	{ href: "/previsao/", label: "Previsão", icon: CalendarClock },
 	{ href: "/recorrencias/", label: "Recorrências", icon: Repeat },
 	{ href: "/relatorios/", label: "Relatórios", icon: ChartColumn },
 	{ href: "/configuracoes/", label: "Configurações", icon: Settings },
