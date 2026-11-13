@@ -295,6 +295,177 @@ describe("recorrências, projeção e reserva", () => {
 	});
 });
 
+describe("metas, limites e lembretes", () => {
+	const expense = (amount: number, date: string, extra: Record<string, unknown> = {}) =>
+		call("create_transaction", {
+			type: "expense",
+			amount,
+			date,
+			account: "Nubank PF",
+			description: "Gastos",
+			...extra,
+		});
+
+	test("meta da reserva por renda ou valor fixo, aviso de média curta e parte fora da reserva", async () => {
+		await expense(2000, "2026-10-15");
+		await call("create_transaction", {
+			type: "income",
+			amount: 5000,
+			date: "2026-10-05",
+			account: "Inter PJ",
+			description: "Nota",
+		});
+		let plan = await call("reserve_plan", { use_ai: false });
+		assert.equal(plan.target, 12000);
+		assert.match(plan.history_warning, /1 mês/);
+		assert.match((await call("cashflow_projection", { months: 1 })).assumptions.join(" "), /1 mês/);
+
+		await call("update_settings", { reserve_target_mode: "income" });
+		plan = await call("reserve_plan", { use_ai: false });
+		assert.equal(plan.target, 30000);
+
+		await call("update_settings", { reserve_target_mode: "fixed", reserve_target_amount: 60000 });
+		await call("update_account", { account: "Reserva", reserve_excluded: 500 });
+		plan = await call("reserve_plan", { use_ai: false });
+		assert.equal(plan.target, 60000);
+		assert.equal(plan.current, 2500);
+		assert.deepEqual(plan.reserve_sources[0], {
+			name: "Reserva",
+			type: "conta",
+			value: 2500,
+			balance: 3000,
+			excluded: 500,
+		});
+	});
+
+	test("com a reserva completa, a sobra se divide entre investimentos e livre", async () => {
+		await call("update_settings", {
+			reserve_target_mode: "fixed",
+			reserve_target_amount: 2000,
+			invest_share: 0.6,
+		});
+		await call("create_transaction", {
+			type: "income",
+			amount: 5000,
+			date: "2026-11-05",
+			account: "Nubank PF",
+			description: "Freela",
+		});
+		await expense(1000, "2026-11-06");
+		const plan = await call("reserve_plan", { use_ai: false });
+		assert.equal(plan.gap, 0);
+		assert.deepEqual(plan.distribution, { reserve: 0, investments: 2400, free: 1600 });
+		assert.equal(plan.after_target, null);
+	});
+
+	test("limite do cartão soma o investimento de garantia e avisa quanto falta investir", async () => {
+		await call("create_account", {
+			name: "CDB Mais Limite",
+			scope: "pf",
+			kind: "investment",
+			initial_balance: 1000,
+		});
+		await call("create_card", {
+			name: "Prudential",
+			scope: "pf",
+			closing_day: 5,
+			due_day: 12,
+			credit_limit: 500,
+			collateral_account: "CDB Mais Limite",
+		});
+		await call("create_transaction", {
+			type: "expense",
+			amount: 1700,
+			date: "2026-11-10",
+			card: "Prudential",
+			description: "Seguro",
+		});
+		const card = (await call("list_cards")).find((c: { name: string }) => c.name === "Prudential");
+		assert.equal(card.limit_check.limit, 1500);
+		assert.equal(card.limit_check.over_limit_by, 200);
+		assert.equal(card.limit_check.invest_needed, 200);
+		const bills = await call("upcoming_bills", { days: 30 });
+		assert.match(bills.card_limit_alerts[0], /invista mais R\$ 200,00 em CDB Mais Limite/);
+	});
+
+	test("lembretes: pendentes atrasados e a vencer, faturas e recorrências", async () => {
+		await expense(80, "2026-11-10", { status: "pending", description: "Luz" });
+		await expense(120, "2026-12-05", { status: "pending", description: "Internet" });
+		await expense(300, "2027-01-05", { status: "pending", description: "IPVA" });
+		await call("create_transaction", {
+			type: "expense",
+			amount: 250,
+			date: "2026-11-01",
+			card: "Roxinho",
+			description: "Mercado",
+		});
+		const bills = await call("upcoming_bills", { days: 30 });
+		assert.deepEqual(
+			bills.to_pay.map((t: { description: string; overdue: boolean }) => [t.description, t.overdue]),
+			[
+				["Luz", true],
+				["Internet", false],
+			],
+		);
+		assert.equal(bills.to_pay[1].days_left, 22);
+		assert.equal(bills.card_invoices[0].due_date, "2026-11-12");
+		assert.equal(bills.card_invoices[0].overdue, true);
+		assert.equal(bills.totals.to_pay, 80 + 120 + 250);
+		assert.equal((await call("get_overview")).upcoming.to_pay.length, 1);
+	});
+
+	test("meta com prazo calcula quanto guardar por mês", async () => {
+		const goal = await call("upsert_goal", { name: "Reserva 25 mil", target: 25000, months: 10, source: "reserve" });
+		assert.equal(goal.deadline, "2027-08");
+		assert.equal(goal.current, 3000);
+		assert.equal(goal.monthly_needed, 2200);
+		const manual = await call("upsert_goal", { name: "Viagem", target: 6000, deadline: "2027-03", saved: 1000 });
+		assert.equal(manual.monthly_needed, 1000);
+		await assert.rejects(call("upsert_goal", { name: "X", target: 1, source: "account" }), /informe account/);
+		assert.equal((await call("list_goals")).length, 2);
+		await call("delete_goal", { name: "viagem" });
+		assert.equal((await call("list_goals")).length, 1);
+	});
+
+	test("sobra do mês: lucro distribuível da PJ e o que fica na PF", async () => {
+		await call("create_transaction", {
+			type: "income",
+			amount: 15000,
+			date: "2026-11-05",
+			account: "Inter PJ",
+			description: "Nota",
+			category: "Faturamento PJ",
+		});
+		await call("create_transaction", {
+			type: "expense",
+			amount: 900,
+			date: "2026-11-06",
+			account: "Inter PJ",
+			description: "DAS",
+			category: "Impostos",
+		});
+		await call("create_transfer", {
+			from: "Inter PJ",
+			to: "Nubank PF",
+			amount: 3000,
+			date: "2026-11-07",
+			category: "Pró-labore",
+		});
+		await expense(1000, "2026-11-08");
+		const left = await call("month_leftover");
+		assert.equal(left.pj.result_before_distributions, 14100);
+		assert.equal(left.pj.already_distributed, 3000);
+		assert.equal(left.pj.distributable_profit, 11100);
+		assert.equal(left.pf.leftover, 2000);
+		assert.equal(left.pf.leftover_if_distributed, 13100);
+	});
+
+	test("pagamento de fatura sem detalhe tem categoria própria", async () => {
+		const cats = await call("list_categories");
+		assert.ok(cats.some((c: { name: string }) => c.name === "Fatura de cartão (sem detalhe)"));
+	});
+});
+
 describe("IA", () => {
 	test("read_receipt extrai e lança com a categoria sugerida", async () => {
 		let sent: unknown;

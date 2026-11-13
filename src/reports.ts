@@ -3,13 +3,25 @@ import {
 	accountBalances,
 	type CardRow,
 	currentMonth,
+	formatTx,
 	getSetting,
 	invoices,
 	pendingRecurring,
 	queryTx,
 	type TxRow,
 } from "./ledger.ts";
-import { addMonths, dateInMonth, daysInMonth, invoiceMonth, monthsBetween, today, toReais } from "./util.ts";
+import {
+	addDays,
+	addMonths,
+	dateInMonth,
+	daysBetween,
+	daysInMonth,
+	invoiceMonth,
+	monthsBetween,
+	toCents,
+	today,
+	toReais,
+} from "./util.ts";
 
 export type ScopeFilter = "pf" | "pj" | "all";
 
@@ -41,6 +53,42 @@ function sumBy<K extends string>(rows: TxRow[], key: (t: TxRow) => K) {
 }
 
 const sum = (rows: TxRow[]) => rows.reduce((s, t) => s + t.amount, 0);
+
+type Item = { inbound: boolean; amount: number; dre_group: string | null };
+
+/** Entradas e saídas do mês: o que já foi lançado + recorrências do mês ainda não lançadas. */
+function monthItems(db: Db, month: string, scope: ScopeFilter): Item[] {
+	const items: Item[] = monthFlows(db, month, scope).map((t) => ({
+		inbound: isIn(t),
+		amount: t.amount,
+		dre_group: t.dre_group,
+	}));
+	const groups = new Map(
+		(db.prepare("SELECT id, dre_group FROM categories").all() as { id: number; dre_group: string }[]).map((c) => [
+			c.id,
+			c.dre_group,
+		]),
+	);
+	for (const x of pendingRecurring(db, month)) {
+		if (!inScope(scope, x.scope)) continue;
+		items.push({
+			inbound: x.type === "income",
+			amount: x.amount,
+			dre_group: x.category_id ? (groups.get(x.category_id) ?? null) : null,
+		});
+	}
+	return items;
+}
+
+const sumItems = (items: Item[], inbound: boolean) =>
+	items.filter((x) => x.inbound === inbound).reduce((s, x) => s + x.amount, 0);
+
+/** Aviso quando a média usa menos de 3 meses de histórico. */
+function historyWarning(months: string[]): string | null {
+	if (months.length >= 3) return null;
+	if (!months.length) return "Sem mês anterior com lançamentos: a média ainda não tem base histórica.";
+	return `Média baseada em só ${months.length} mês(es) de histórico (${months.join(", ")}): trate como estimativa até ter 3 meses.`;
+}
 
 /** Quantos meses (até 3) antes de `month` já têm histórico. */
 function historyMonths(db: Db, month: string, max = 3): string[] {
@@ -309,7 +357,8 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 			`Variável = média mensal de lançamentos avulsos de ${avg.months.length ? avg.months.join(", ") : "nenhum mês (sem histórico)"}.`,
 			"Mês atual: só o que ainda falta da média variável, proporcional aos dias que restam.",
 			"Saldo inicial = contas não arquivadas, sem as de investimento.",
-		],
+			historyWarning(avg.months),
+		].filter(Boolean),
 	};
 }
 
@@ -373,57 +422,100 @@ export function netWorth(db: Db, scope: ScopeFilter = "all") {
 	};
 }
 
+export type ReserveTargetMode = "expenses" | "income" | "fixed";
+
 export const reserveDefaults = {
 	reserve_months: 6,
 	reserve_horizon_months: 12,
 	reserve_min_rate: 0.2,
+	reserve_target_mode: "expenses" as ReserveTargetMode,
+	reserve_target_amount: null as number | null,
+	invest_share: 0.5,
 };
 
 export function reserveSettings(db: Db) {
+	const d = reserveDefaults;
 	return {
-		reserve_months: getSetting(db, "reserve_months", reserveDefaults.reserve_months),
-		reserve_horizon_months: getSetting(db, "reserve_horizon_months", reserveDefaults.reserve_horizon_months),
-		reserve_min_rate: getSetting(db, "reserve_min_rate", reserveDefaults.reserve_min_rate),
+		reserve_months: getSetting(db, "reserve_months", d.reserve_months),
+		reserve_horizon_months: getSetting(db, "reserve_horizon_months", d.reserve_horizon_months),
+		reserve_min_rate: getSetting(db, "reserve_min_rate", d.reserve_min_rate),
+		reserve_target_mode: getSetting(db, "reserve_target_mode", d.reserve_target_mode),
+		reserve_target_amount: getSetting(db, "reserve_target_amount", d.reserve_target_amount),
+		invest_share: getSetting(db, "invest_share", d.invest_share),
 	};
 }
 
+const brl = (cents: number) => `R$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
+
+/** Contas e bens marcados como reserva. De uma conta conta o saldo menos reserve_excluded. */
+function reserveSources(db: Db) {
+	const accounts = accountBalances(db)
+		.filter((a) => a.is_reserve)
+		.map((a) => ({
+			name: a.name,
+			type: "conta",
+			value: Math.max(0, a.balance - a.reserve_excluded),
+			balance: a.balance,
+			excluded: a.reserve_excluded,
+		}));
+	const assets = (
+		db.prepare("SELECT name, value FROM assets WHERE is_reserve = 1 AND kind <> 'debt'").all() as {
+			name: string;
+			value: number;
+		}[]
+	).map((a) => ({ name: a.name, type: "patrimônio", value: a.value, balance: a.value, excluded: 0 }));
+	return [...accounts, ...assets];
+}
+
 /**
- * Reserva de emergência: meta = média de gastos mensais × meses de cobertura.
- * Aporte sugerido no mês: o que sobra, limitado ao que falta; nunca menos que
- * reserve_min_rate da sobra enquanto a meta não foi atingida.
+ * Reserva de emergência. Meta: média de gastos × meses (expenses), média de renda × meses (income)
+ * ou valor fixo (fixed). Aporte sugerido no mês: o que sobra, limitado ao que falta; nunca menos que
+ * reserve_min_rate da sobra enquanto a meta não foi atingida. Meta atingida: a sobra se divide entre
+ * investimentos (invest_share) e dinheiro livre.
  */
 export function reservePlan(db: Db, month = currentMonth()) {
 	const s = reserveSettings(db);
 	const prev = historyMonths(db, month);
 	let avgExpenses = 0;
-	for (const m of prev) avgExpenses += sum(monthFlows(db, m, "all").filter((t) => !isIn(t))) / prev.length;
-	const fixedTemplates = (
-		db.prepare("SELECT type, amount, frequency FROM recurring WHERE active = 1").all() as {
+	let avgIncome = 0;
+	for (const m of prev) {
+		const rows = monthFlows(db, m, "all");
+		avgExpenses += sum(rows.filter((t) => !isIn(t))) / prev.length;
+		avgIncome += sum(rows.filter(isIn)) / prev.length;
+	}
+	const basis = prev.length ? "historico" : "recorrencias";
+	if (!prev.length) {
+		const templates = db.prepare("SELECT type, amount, frequency FROM recurring WHERE active = 1").all() as {
 			type: string;
 			amount: number;
 			frequency: string;
-		}[]
-	)
-		.filter((x) => x.type === "expense")
-		.reduce((s2, x) => s2 + (x.frequency === "yearly" ? x.amount / 12 : x.amount), 0);
-	const basis = prev.length ? "historico" : "recorrencias";
-	if (!prev.length) avgExpenses = fixedTemplates;
+		}[];
+		const monthly = (type: string) =>
+			templates
+				.filter((x) => x.type === type)
+				.reduce((a, x) => a + (x.frequency === "yearly" ? x.amount / 12 : x.amount), 0);
+		avgExpenses = monthly("expense");
+		avgIncome = monthly("income");
+	}
 
-	const rows = monthFlows(db, month, "all");
-	const recurring = pendingRecurring(db, month);
-	const income =
-		sum(rows.filter(isIn)) + recurring.filter((x) => x.type === "income").reduce((a, x) => a + x.amount, 0);
-	const expenses =
-		sum(rows.filter((t) => !isIn(t))) + recurring.filter((x) => x.type === "expense").reduce((a, x) => a + x.amount, 0);
+	const items = monthItems(db, month, "all");
+	const income = sumItems(items, true);
+	const expenses = sumItems(items, false);
 	const surplus = income - expenses;
+	const positive = Math.max(0, surplus);
 
-	const reserveAccounts = accountBalances(db).filter((a) => a.is_reserve);
-	const reserveAssets = db.prepare("SELECT name, value FROM assets WHERE is_reserve = 1 AND kind <> 'debt'").all() as {
-		name: string;
-		value: number;
-	}[];
-	const current = reserveAccounts.reduce((a, x) => a + x.balance, 0) + reserveAssets.reduce((a, x) => a + x.value, 0);
-	const target = avgExpenses * s.reserve_months;
+	const sources = reserveSources(db);
+	const current = sources.reduce((a, x) => a + x.value, 0);
+	const notes: (string | null)[] = [];
+	let mode = s.reserve_target_mode;
+	if (mode === "fixed" && !s.reserve_target_amount) {
+		notes.push("Meta fixa sem reserve_target_amount: usei a média de gastos.");
+		mode = "expenses";
+	}
+	const target =
+		mode === "fixed"
+			? toCents(s.reserve_target_amount ?? 0)
+			: (mode === "income" ? avgIncome : avgExpenses) * s.reserve_months;
 	const gap = Math.max(0, target - current);
 
 	let suggested = 0;
@@ -431,18 +523,23 @@ export function reservePlan(db: Db, month = currentMonth()) {
 		suggested = Math.min(surplus, gap, Math.max(gap / s.reserve_horizon_months, surplus * s.reserve_min_rate));
 	}
 	const monthsToTarget = gap === 0 ? 0 : suggested > 0 ? Math.ceil(gap / suggested) : null;
+	const investments = gap === 0 ? positive * s.invest_share : 0;
 	const projection = [];
 	let acc = current;
 	for (let i = 1; i <= 12; i++) {
 		acc = Math.min(target > current ? target : acc, acc + suggested);
 		projection.push({ month: addMonths(month, i - 1), reserve: r(acc) });
 	}
+	const warning = historyWarning(prev);
 	return {
 		month,
 		settings: s,
+		target_mode: mode,
 		avg_monthly_expenses: r(avgExpenses),
+		avg_monthly_income: r(avgIncome),
 		avg_basis: basis,
 		avg_months: prev,
+		history_warning: warning,
 		target: r(target),
 		current: r(current),
 		gap: r(gap),
@@ -452,26 +549,227 @@ export function reservePlan(db: Db, month = currentMonth()) {
 		month_surplus: r(surplus),
 		suggested_contribution: r(suggested),
 		free_after_contribution: r(surplus - suggested),
+		distribution: {
+			reserve: r(suggested),
+			investments: r(investments),
+			free: r(positive - suggested - investments),
+		},
+		after_target:
+			gap === 0
+				? null
+				: {
+						from_month: monthsToTarget ? addMonths(month, monthsToTarget) : null,
+						investments: r(positive * s.invest_share),
+						free: r(positive * (1 - s.invest_share)),
+					},
 		months_to_target: monthsToTarget,
 		reserve_projection: projection,
-		reserve_sources: [
-			...reserveAccounts.map((a) => ({
-				name: a.name,
-				type: "conta",
-				value: r(a.balance),
-			})),
-			...reserveAssets.map((a) => ({
-				name: a.name,
-				type: "patrimônio",
-				value: r(a.value),
-			})),
-		],
+		reserve_sources: sources.map((x) => ({
+			name: x.name,
+			type: x.type,
+			value: r(x.value),
+			...(x.excluded ? { balance: r(x.balance), excluded: r(x.excluded) } : {}),
+		})),
 		notes: [
-			gap === 0 ? "Meta da reserva atingida: a sobra pode ir para investimentos de longo prazo." : null,
-			surplus <= 0 ? "O mês não tem sobra (receitas ≤ despesas): nada a reservar." : null,
-			!reserveAccounts.length && !reserveAssets.length
-				? "Nenhuma conta ou patrimônio marcado como reserva (is_reserve)."
+			...notes,
+			warning,
+			gap === 0
+				? `Meta da reserva atingida: ${Math.round(s.invest_share * 100)}% da sobra vai para investimentos e o resto fica livre (invest_share).`
 				: null,
+			surplus <= 0 ? "O mês não tem sobra (receitas ≤ despesas): nada a reservar." : null,
+			!sources.length ? "Nenhuma conta ou patrimônio marcado como reserva (is_reserve)." : null,
 		].filter(Boolean),
+	};
+}
+
+/**
+ * Limite do cartão = limite próprio + saldo do investimento que o garante (ex.: CDB Mais Limite).
+ * Uso previsto = faturas em aberto + recorrências no cartão até o próximo vencimento.
+ */
+export function cardLimit(db: Db, card: CardRow) {
+	const collateral =
+		card.collateral_account_id != null
+			? accountBalances(db, true).find((a) => a.id === card.collateral_account_id)
+			: undefined;
+	if (card.credit_limit == null && !collateral) return null;
+	const guaranteed = Math.max(0, collateral?.balance ?? 0);
+	const limit = (card.credit_limit ?? 0) + guaranteed;
+	const open = invoices(db, { card: card.id }).filter((i) => i.remaining > 0);
+	const used = open.reduce((s, i) => s + i.remaining, 0);
+	const cm = currentMonth();
+	const until = open[0]?.due_date ?? dateInMonth(addMonths(cm, 1), card.due_day);
+	let upcoming = 0;
+	for (const m of [cm, addMonths(cm, 1)]) {
+		for (const x of pendingRecurring(db, m)) {
+			if (x.card_id !== card.id || dateInMonth(m, x.day_of_month) > until) continue;
+			upcoming += x.type === "expense" ? x.amount : -x.amount;
+		}
+	}
+	const projected = used + upcoming;
+	const over = Math.max(0, projected - limit);
+	return {
+		limit: r(limit),
+		own_limit: card.credit_limit == null ? null : r(card.credit_limit),
+		collateral_account: collateral?.name ?? null,
+		collateral_balance: collateral ? r(guaranteed) : null,
+		used: r(used),
+		available: r(limit - used),
+		recurring_until_next_due: r(upcoming),
+		projected_use: r(projected),
+		until,
+		over_limit_by: r(over),
+		invest_needed: collateral ? r(over) : null,
+		warning: over
+			? `${card.name}: uso previsto de ${brl(projected)} até ${until} passa o limite de ${brl(limit)} em ${brl(over)}${
+					collateral ? `; invista mais ${brl(over)} em ${collateral.name} para cobrir.` : "."
+				}`
+			: null,
+	};
+}
+
+/** Contas a pagar e a receber até `days` dias (e as atrasadas), faturas a vencer e alertas de limite. */
+export function upcomingBills(db: Db, days = 15) {
+	const now = today();
+	const until = addDays(now, days);
+	const when = (date: string) => ({ days_left: daysBetween(now, date), overdue: date < now });
+	const names = new Map(accountBalances(db, true).map((a) => [a.id, a.name]));
+	const pending = queryTx(
+		db,
+		"t.status = 'pending' AND t.account_id IS NOT NULL AND t.type <> 'transfer_in' AND t.date <= ?",
+		[until],
+		"ORDER BY t.date, t.id",
+	);
+	const notGenerated = monthsBetween(currentMonth(), until.slice(0, 7)).flatMap((m) =>
+		pendingRecurring(db, m).flatMap((x) => {
+			const date = dateInMonth(m, x.day_of_month);
+			if (!x.account_id || date > until) return [];
+			return [
+				{
+					recurring_id: x.id,
+					type: x.type,
+					date,
+					description: x.description,
+					amount: x.amount,
+					scope: x.scope,
+					account: names.get(x.account_id) ?? null,
+					...when(date),
+				},
+			];
+		}),
+	);
+	const cardInvoices = invoices(db).filter((i) => i.remaining > 0 && i.due_date <= until);
+	const cards = db.prepare("SELECT * FROM cards WHERE archived = 0").all() as CardRow[];
+	const pay = pending.filter((t) => t.type !== "income");
+	const receive = pending.filter((t) => t.type === "income");
+	const recurringTotal = (type: string) =>
+		notGenerated.filter((x) => x.type === type).reduce((s, x) => s + x.amount, 0);
+	return {
+		today: now,
+		until,
+		to_pay: pay.map((t) => ({ ...formatTx(t), ...when(t.date) })),
+		to_receive: receive.map((t) => ({ ...formatTx(t), ...when(t.date) })),
+		card_invoices: cardInvoices.map((i) => ({
+			card: i.card,
+			holder: i.holder ?? "eu",
+			month: i.month,
+			due_date: i.due_date,
+			status: i.status,
+			remaining: r(i.remaining),
+			...when(i.due_date),
+		})),
+		recurring_not_generated: notGenerated.map((x) => ({ ...x, amount: r(x.amount) })),
+		totals: {
+			to_pay: r(sum(pay) + cardInvoices.reduce((s, i) => s + i.remaining, 0) + recurringTotal("expense")),
+			to_receive: r(sum(receive) + recurringTotal("income")),
+		},
+		card_limit_alerts: cards.flatMap((c) => {
+			const l = cardLimit(db, c);
+			return l?.warning ? [l.warning] : [];
+		}),
+	};
+}
+
+type GoalRow = {
+	id: number;
+	name: string;
+	target: number;
+	deadline: string | null;
+	source: "reserve" | "account" | "manual";
+	account_id: number | null;
+	saved: number;
+	notes: string | null;
+};
+
+/** Metas com prazo: quanto falta, quanto guardar por mês e se a sobra atual dá conta. */
+export function goalsStatus(db: Db) {
+	const rows = db.prepare("SELECT * FROM goals ORDER BY deadline IS NULL, deadline, name").all() as GoalRow[];
+	if (!rows.length) return [];
+	const cm = currentMonth();
+	const plan = reservePlan(db, cm);
+	const surplus = toCents(plan.month_surplus);
+	const accounts = new Map(accountBalances(db, true).map((a) => [a.id, a]));
+	return rows.map((g) => {
+		const account = g.account_id != null ? accounts.get(g.account_id) : undefined;
+		const current =
+			g.source === "reserve" ? toCents(plan.current) : g.source === "account" ? (account?.balance ?? 0) : g.saved;
+		const gap = Math.max(0, g.target - current);
+		const monthsLeft = g.deadline ? monthsBetween(cm, g.deadline).length : null;
+		const needed = gap === 0 ? 0 : monthsLeft == null ? null : monthsLeft === 0 ? gap : gap / monthsLeft;
+		return {
+			id: g.id,
+			name: g.name,
+			target: r(g.target),
+			deadline: g.deadline,
+			source: g.source,
+			account: account?.name ?? null,
+			current: r(current),
+			gap: r(gap),
+			progress_pct: Math.min(100, Math.round((current / g.target) * 1000) / 10),
+			months_left: monthsLeft,
+			monthly_needed: needed == null ? null : r(needed),
+			month_surplus: r(surplus),
+			on_track: needed == null ? null : surplus >= needed,
+			months_at_current_surplus: gap === 0 ? 0 : surplus > 0 ? Math.ceil(gap / surplus) : null,
+			warning: monthsLeft === 0 && gap > 0 ? "Prazo vencido sem atingir a meta." : null,
+			notes: g.notes,
+		};
+	});
+}
+
+/** Quanto sobra no mês: resultado da PJ que pode virar distribuição de lucros e a sobra da PF. */
+export function monthLeftover(db: Db, month = currentMonth()) {
+	const pj = monthItems(db, month, "pj");
+	const distributed = pj.filter((x) => !x.inbound && x.dre_group === "distribution").reduce((s, x) => s + x.amount, 0);
+	const pjIn = sumItems(pj, true);
+	const pjOut = sumItems(pj, false) - distributed;
+	const pjResult = pjIn - pjOut;
+	const notDistributed = Math.max(0, pjResult - distributed);
+	const pjCash = month === currentMonth() ? toCents(cashflowProjection(db, 1, "pj").months[0].projected_balance) : null;
+	const distributable = pjCash == null ? notDistributed : Math.max(0, Math.min(notDistributed, pjCash));
+	const pf = monthItems(db, month, "pf");
+	const pfLeft = sumItems(pf, true) - sumItems(pf, false);
+	return {
+		month,
+		pj: {
+			income: r(pjIn),
+			expenses: r(pjOut),
+			result_before_distributions: r(pjResult),
+			already_distributed: r(distributed),
+			not_distributed: r(notDistributed),
+			cash_end_of_month_projected: pjCash == null ? null : r(pjCash),
+			distributable_profit: r(distributable),
+		},
+		pf: {
+			income: r(sumItems(pf, true)),
+			expenses: r(sumItems(pf, false)),
+			leftover: r(pfLeft),
+			leftover_if_distributed: r(pfLeft + distributable),
+		},
+		notes: [
+			"Inclui o que já foi lançado e as recorrências do mês ainda não lançadas, por competência (data da compra).",
+			"Pró-labore não é calculado aqui: lance o valor que a contabilidade informar (transferência PJ→PF com categoria Pró-labore).",
+			"Distribuível = resultado da PJ no mês − pró-labore/lucros já pagos, limitado ao caixa previsto da PJ no fim do mês.",
+			"Impostos que vencem no mês seguinte (ex.: DAS) precisam estar lançados para não superestimar o distribuível.",
+		],
 	};
 }

@@ -22,13 +22,17 @@ import {
 	setSetting,
 } from "./ledger.ts";
 import {
+	cardLimit,
 	cashflowProjection,
 	dre,
+	goalsStatus,
+	monthLeftover,
 	monthlySummary,
 	netWorth,
 	reserveDefaults,
 	reservePlan,
 	reserveSettings,
+	upcomingBills,
 } from "./reports.ts";
 import { addMonths, invoiceMonth, isDate, isMonth, monthsBetween, toCents, today, toReais, UserError } from "./util.ts";
 
@@ -84,6 +88,20 @@ function updateRow(db: Db, table: string, id: number, fields: Record<string, unk
 	);
 }
 
+const reserveExcluded = z
+	.number()
+	.min(0)
+	.describe("Parte do saldo, em reais, que não conta como reserva (ex.: CDB que garante o limite do cartão)");
+const creditLimit = z
+	.number()
+	.positive()
+	.describe("Limite próprio em reais. Com collateral_account, o saldo desse investimento soma ao limite");
+const collateralAccount = ref("Conta de investimento que garante o limite (ex.: CDB Mais Limite)");
+
+/** undefined = não mexe, null = limpa, ref = id da conta. */
+const accountId = (db: Db, v: number | string | null | undefined) =>
+	v === undefined ? undefined : v === null ? null : getAccount(db, v).id;
+
 const bool = (v: boolean | undefined) => (v === undefined ? undefined : Number(v));
 const cents = (v: number | undefined | null) => (v == null ? v : toCents(v));
 
@@ -97,6 +115,7 @@ function formatAccount(a: ReturnType<typeof accountBalances>[number]) {
 		balance: toReais(a.balance),
 		initial_balance: toReais(a.initial_balance),
 		is_reserve: Boolean(a.is_reserve),
+		reserve_excluded: toReais(a.reserve_excluded),
 		archived: Boolean(a.archived),
 	};
 }
@@ -109,6 +128,7 @@ function accountView(db: Db, id: number) {
 
 function formatCard(db: Db, c: CardRow) {
 	const payment = c.payment_account_id ? getAccount(db, c.payment_account_id).name : null;
+	const limit = cardLimit(db, c);
 	const open = invoices(db, { card: c.id }).filter((i) => i.remaining > 0);
 	return {
 		id: c.id,
@@ -119,6 +139,7 @@ function formatCard(db: Db, c: CardRow) {
 		due_day: c.due_day,
 		credit_limit: c.credit_limit == null ? null : toReais(c.credit_limit),
 		used_limit: toReais(open.reduce((s, i) => s + i.remaining, 0)),
+		limit_check: limit,
 		payment_account: payment,
 		next_invoice: open[0]
 			? {
@@ -193,6 +214,24 @@ const settingsShape = {
 		.max(1)
 		.optional()
 		.describe("Fração mínima da sobra do mês que vai para a reserva até a meta (padrão 0.2)"),
+	reserve_target_mode: z
+		.enum(["expenses", "income", "fixed"])
+		.optional()
+		.describe(
+			"Como calcular a meta da reserva: expenses = média de gastos × reserve_months (padrão), income = média de renda × reserve_months, fixed = reserve_target_amount",
+		),
+	reserve_target_amount: z
+		.number()
+		.positive()
+		.nullable()
+		.optional()
+		.describe("Meta fixa da reserva em reais (ex.: 60000), usada com reserve_target_mode=fixed"),
+	invest_share: z
+		.number()
+		.min(0)
+		.max(1)
+		.optional()
+		.describe("Depois da meta da reserva, fração da sobra que vai para investimentos; o resto fica livre (padrão 0.5)"),
 	notes_for_ai: z.string().max(4000).optional().describe("Contexto pessoal que a IA deve considerar nos conselhos"),
 };
 
@@ -214,6 +253,9 @@ function snapshot(db: Db) {
 		net_worth: netWorth(db),
 		projection: cashflowProjection(db, 6).months,
 		reserve: reservePlan(db, m),
+		leftover: monthLeftover(db, m),
+		goals: goalsStatus(db),
+		upcoming: upcomingBills(db, 15),
 		notes_for_ai: getSetting<string | null>(db, "notes_for_ai", null),
 	};
 }
@@ -314,18 +356,12 @@ export const actions: Action[] = [
 	// ---------- Visão geral ----------
 	action(
 		"get_overview",
-		"Panorama rápido: saldos das contas, faturas abertas, resumo do mês atual, pendências dos próximos 10 dias e patrimônio. Bom primeiro passo.",
+		"Panorama rápido: saldos das contas, faturas abertas, resumo do mês atual, contas e faturas dos próximos 10 dias (com alertas de limite) e patrimônio. Bom primeiro passo.",
 		{},
 		({ db }) => {
 			const m = currentMonth();
 			const s = monthlySummary(db, m);
 			const limit = addMonths(m, 1);
-			const soon = queryTx(
-				db,
-				"t.status = 'pending' AND t.date <= date(?, '+10 days')",
-				[today()],
-				"ORDER BY t.date LIMIT 30",
-			).map(formatTx);
 			return {
 				today: today(),
 				accounts: accountBalances(db).map(formatAccount),
@@ -339,7 +375,7 @@ export const actions: Action[] = [
 					result: s.result,
 					top_expenses: s.expenses_by_category.slice(0, 5),
 				},
-				pending_next_10_days: soon,
+				upcoming: upcomingBills(db, 10),
 				net_worth: netWorth(db).net_worth,
 			};
 		},
@@ -364,19 +400,28 @@ export const actions: Action[] = [
 			institution: z.string().max(100).optional(),
 			initial_balance: z.number().default(0).describe("Saldo atual/inicial em reais"),
 			is_reserve: z.boolean().default(false).describe("Conta onde fica a reserva de emergência"),
+			reserve_excluded: reserveExcluded.default(0),
 		},
 		({ db }, i) => {
 			const { lastInsertRowid } = db
 				.prepare(
-					"INSERT INTO accounts (name, scope, kind, institution, initial_balance, is_reserve) VALUES (?, ?, ?, ?, ?, ?)",
+					"INSERT INTO accounts (name, scope, kind, institution, initial_balance, is_reserve, reserve_excluded) VALUES (?, ?, ?, ?, ?, ?, ?)",
 				)
-				.run(i.name, i.scope, i.kind, i.institution ?? null, toCents(i.initial_balance), Number(i.is_reserve));
+				.run(
+					i.name,
+					i.scope,
+					i.kind,
+					i.institution ?? null,
+					toCents(i.initial_balance),
+					Number(i.is_reserve),
+					toCents(i.reserve_excluded),
+				);
 			return accountView(db, Number(lastInsertRowid));
 		},
 	),
 	action(
 		"update_account",
-		"Altera uma conta (nome, tipo, banco, saldo inicial, reserva, arquivar).",
+		"Altera uma conta (nome, tipo, banco, saldo inicial, reserva, parte fora da reserva, arquivar).",
 		{
 			account: ref("Conta"),
 			name: z.string().min(1).max(100).optional(),
@@ -385,6 +430,7 @@ export const actions: Action[] = [
 			institution: z.string().max(100).nullable().optional(),
 			initial_balance: z.number().optional(),
 			is_reserve: z.boolean().optional(),
+			reserve_excluded: reserveExcluded.optional(),
 			archived: z.boolean().optional(),
 		},
 		({ db }, i) => {
@@ -396,6 +442,7 @@ export const actions: Action[] = [
 				institution: i.institution,
 				initial_balance: cents(i.initial_balance),
 				is_reserve: bool(i.is_reserve),
+				reserve_excluded: cents(i.reserve_excluded),
 				archived: bool(i.archived),
 			});
 			return accountView(db, a.id);
@@ -424,22 +471,31 @@ export const actions: Action[] = [
 			closing_day: z.number().int().min(1).max(31).describe("Dia do fechamento da fatura"),
 			due_day: z.number().int().min(1).max(31).describe("Dia do vencimento"),
 			holder: z.string().max(100).optional().describe("Dono do cartão, se não for meu"),
-			credit_limit: z.number().positive().optional().describe("Limite em reais (opcional)"),
+			credit_limit: creditLimit.optional(),
 			payment_account: ref("Conta que paga a fatura").optional(),
+			collateral_account: collateralAccount.optional(),
 		},
 		({ db }, i) => {
-			const payment = i.payment_account != null ? getAccount(db, i.payment_account).id : null;
 			const { lastInsertRowid } = db
 				.prepare(
-					"INSERT INTO cards (name, scope, closing_day, due_day, holder, credit_limit, payment_account_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+					"INSERT INTO cards (name, scope, closing_day, due_day, holder, credit_limit, payment_account_id, collateral_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 				)
-				.run(i.name, i.scope, i.closing_day, i.due_day, i.holder ?? null, cents(i.credit_limit) ?? null, payment);
+				.run(
+					i.name,
+					i.scope,
+					i.closing_day,
+					i.due_day,
+					i.holder ?? null,
+					cents(i.credit_limit) ?? null,
+					accountId(db, i.payment_account) ?? null,
+					accountId(db, i.collateral_account) ?? null,
+				);
 			return formatCard(db, getCard(db, Number(lastInsertRowid)));
 		},
 	),
 	action(
 		"update_card",
-		"Altera um cartão (nome, dias de fechamento/vencimento, dono, limite, conta de pagamento, arquivar). Não recalcula faturas antigas.",
+		"Altera um cartão (nome, dias de fechamento/vencimento, dono, limite, investimento que garante o limite, conta de pagamento, arquivar). Não recalcula faturas antigas.",
 		{
 			card: ref("Cartão"),
 			name: z.string().min(1).max(100).optional(),
@@ -447,8 +503,9 @@ export const actions: Action[] = [
 			closing_day: z.number().int().min(1).max(31).optional(),
 			due_day: z.number().int().min(1).max(31).optional(),
 			holder: z.string().max(100).nullable().optional(),
-			credit_limit: z.number().positive().nullable().optional(),
+			credit_limit: creditLimit.nullable().optional(),
 			payment_account: ref("Conta").nullable().optional(),
+			collateral_account: collateralAccount.nullable().optional(),
 			archived: z.boolean().optional(),
 		},
 		({ db }, i) => {
@@ -460,12 +517,8 @@ export const actions: Action[] = [
 				due_day: i.due_day,
 				holder: i.holder,
 				credit_limit: cents(i.credit_limit),
-				payment_account_id:
-					i.payment_account === undefined
-						? undefined
-						: i.payment_account === null
-							? null
-							: getAccount(db, i.payment_account).id,
+				payment_account_id: accountId(db, i.payment_account),
+				collateral_account_id: accountId(db, i.collateral_account),
 				archived: bool(i.archived),
 			});
 			return formatCard(db, getCard(db, c.id));
@@ -488,7 +541,7 @@ export const actions: Action[] = [
 	),
 	action(
 		"pay_card_invoice",
-		"Registra o pagamento de uma fatura (sai da conta, não conta como despesa de novo). Sem amount, paga o restante.",
+		"Registra o pagamento de uma fatura cujas compras estão lançadas no cartão (sai da conta, não conta como despesa de novo). Sem amount, paga o restante. Se as compras não foram lançadas, lance o pagamento como despesa na conta com a categoria 'Fatura de cartão (sem detalhe)'.",
 		{
 			card: ref("Cartão"),
 			month: month("Mês da fatura (vencimento)"),
@@ -1042,6 +1095,87 @@ export const actions: Action[] = [
 			}
 		},
 		{ readOnly: true },
+	),
+
+	action(
+		"upcoming_bills",
+		"Lembretes: contas pendentes a pagar e a receber (inclui atrasadas), recorrências ainda não lançadas, faturas que vencem nos próximos dias e alertas de limite de cartão.",
+		{ days: z.number().int().min(1).max(90).default(15).describe("Quantos dias à frente olhar") },
+		({ db }, i) => upcomingBills(db, i.days),
+		{ readOnly: true },
+	),
+	action(
+		"month_leftover",
+		"Visão PF + PJ do que sobra no mês: resultado da PJ que pode virar distribuição de lucros (limitado ao caixa da PJ) e quanto sobra na PF. Pró-labore não é calculado: vem da contabilidade.",
+		{ month: month().optional().describe("Padrão: mês atual") },
+		({ db }, i) => monthLeftover(db, i.month ?? currentMonth()),
+		{ readOnly: true },
+	),
+
+	// ---------- Metas ----------
+	action(
+		"list_goals",
+		"Metas com prazo: quanto falta, quanto guardar por mês até o prazo e se a sobra atual dá conta.",
+		{},
+		({ db }) => goalsStatus(db),
+		{ readOnly: true },
+	),
+	action(
+		"upsert_goal",
+		"Cria ou altera uma meta (pelo nome). O progresso vem da reserva (source=reserve), do saldo de uma conta (source=account) ou do valor informado em saved (source=manual).",
+		{
+			name: z.string().min(1).max(100),
+			target: money("Meta").optional().describe("Valor da meta em reais (obrigatório ao criar)"),
+			deadline: month("Prazo").nullable().optional().describe("Mês do prazo (AAAA-MM); null tira o prazo"),
+			months: z
+				.number()
+				.int()
+				.min(1)
+				.max(600)
+				.optional()
+				.describe("Alternativa ao deadline: prazo em meses, contando o atual"),
+			source: z.enum(["reserve", "account", "manual"]).optional().describe("De onde vem o progresso (padrão manual)"),
+			account: ref("Conta").optional().describe("Conta, com source=account"),
+			saved: z.number().min(0).optional().describe("Já guardado em reais, com source=manual"),
+			notes: z.string().max(2000).nullable().optional(),
+		},
+		({ db }, i) => {
+			const existing = db.prepare("SELECT * FROM goals WHERE name = ? COLLATE NOCASE").get(i.name) as
+				| { id: number; source: string; account_id: number | null }
+				| undefined;
+			const deadline = i.months ? addMonths(currentMonth(), i.months - 1) : i.deadline;
+			const source = i.source ?? existing?.source ?? "manual";
+			const accountRef = i.account != null ? getAccount(db, i.account).id : (existing?.account_id ?? null);
+			const account_id = source === "account" ? accountRef : null;
+			if (source === "account" && account_id == null) throw new UserError("Com source=account, informe account.");
+			if (existing) {
+				updateRow(db, "goals", existing.id, {
+					target: cents(i.target),
+					deadline,
+					source,
+					account_id,
+					saved: cents(i.saved),
+					notes: i.notes,
+				});
+			} else {
+				if (i.target == null) throw new UserError("Para criar a meta, informe target.");
+				db.prepare(
+					"INSERT INTO goals (name, target, deadline, source, account_id, saved, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				).run(i.name, toCents(i.target), deadline ?? null, source, account_id, toCents(i.saved ?? 0), i.notes ?? null);
+			}
+			return goalsStatus(db).find((g) => g.name.toLowerCase() === i.name.toLowerCase());
+		},
+	),
+	action(
+		"delete_goal",
+		"Apaga uma meta.",
+		{ name: z.string().min(1) },
+		({ db }, i) => {
+			const res = db.prepare("DELETE FROM goals WHERE name = ? COLLATE NOCASE").run(i.name);
+			if (!res.changes) throw new UserError(`Meta não encontrada: ${i.name}`);
+			return { deleted: true };
+		},
+		{ destructive: true },
 	),
 
 	// ---------- IA ----------

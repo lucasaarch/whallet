@@ -72,7 +72,9 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 | Lançamentos  | `create_transaction`, `create_transfer`, `list_transactions`, `update_transaction`, `delete_transaction` |
 | Recorrências | `list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`, `generate_recurring`       |
 | Patrimônio   | `list_assets`, `upsert_asset`, `get_asset_history`, `delete_asset`                                       |
-| Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`          |
+| Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`,         |
+|              | `month_leftover`, `upcoming_bills`                                                                       |
+| Metas        | `list_goals`, `upsert_goal`, `delete_goal`                                                               |
 | IA           | `read_receipt`, `ask_advisor`                                                                            |
 | Config       | `get_settings`, `update_settings`                                                                        |
 
@@ -81,7 +83,11 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 - **Valores** em reais na entrada e na saída; guardados em centavos.
 - **Cartão**: compra antes do dia do fechamento cai na fatura que vence no próximo vencimento; no dia do fechamento
   ou depois, na seguinte. O "mês da fatura" é o mês do vencimento. Parcelado vira N lançamentos, um por fatura.
-  Pagar a fatura (`pay_card_invoice`) tira o dinheiro da conta sem contar despesa de novo.
+  Pagar a fatura (`pay_card_invoice`) tira o dinheiro da conta sem contar despesa de novo. Se as compras não foram
+  lançadas, lance o pagamento como despesa na conta com a categoria `Fatura de cartão (sem detalhe)`.
+- **Limite do cartão** = `credit_limit` + saldo do investimento em `collateral_account` (ex.: CDB Mais Limite).
+  O uso previsto (faturas abertas + recorrências no cartão até o próximo vencimento) acima do limite gera aviso com
+  quanto investir a mais.
 - **Saldo da conta** = saldo inicial + lançamentos pagos. Pendentes (data futura, recorrências do mês) não mexem no
   saldo até virarem `paid`.
 - **PF × PJ**: cada lançamento tem escopo (padrão: o da conta/cartão). Transferência PJ → PF com categoria
@@ -93,9 +99,17 @@ Cada ferramenta MCP é uma ação da API, com o mesmo nome e o mesmo JSON:
 - **Projeção de caixa**: saldo das contas (sem as de investimento) + pendentes + recorrências ainda não lançadas
   − faturas em aberto − média dos gastos variáveis avulsos dos últimos 3 meses (a média de receitas avulsas também
   entra). No mês atual, só o que falta da média, proporcional aos dias restantes.
-- **Reserva**: meta = média de gastos dos últimos 3 meses × `reserve_months` (sem histórico, usa as recorrências).
-  Reserva atual = contas e bens marcados `is_reserve`. Aporte do mês = `min(sobra, falta, max(falta ÷
-  reserve_horizon_months, sobra × reserve_min_rate))`. Com IA, o Grok revisa e explica.
+- **Reserva**: meta por `reserve_target_mode`: `expenses` (média de gastos dos últimos 3 meses × `reserve_months`,
+  padrão), `income` (média de renda × `reserve_months`) ou `fixed` (`reserve_target_amount`). Sem histórico, usa as
+  recorrências; com menos de 3 meses, o plano e a projeção avisam. Reserva atual = contas e bens marcados
+  `is_reserve`, menos o `reserve_excluded` de cada conta (parte que é outro investimento). Aporte do mês =
+  `min(sobra, falta, max(falta ÷ reserve_horizon_months, sobra × reserve_min_rate))`. Com a meta atingida, a sobra
+  vai `invest_share` para investimentos e o resto fica livre (`distribution`). Com IA, o Grok revisa e explica.
+- **Sobra PF + PJ** (`month_leftover`): resultado da PJ no mês − pró-labore/lucros já pagos, limitado ao caixa
+  previsto da PJ, é o lucro distribuível; ao lado, a sobra da PF. Pró-labore não é calculado.
+- **Metas** com prazo: progresso pela reserva, pelo saldo de uma conta ou manual; mostra quanto guardar por mês.
+- **Lembretes** (`upcoming_bills`): pendentes a pagar/receber (com atrasados), recorrências não lançadas, faturas
+  a vencer e alertas de limite.
 
 ## Desenvolvimento
 

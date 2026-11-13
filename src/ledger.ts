@@ -13,6 +13,7 @@ export type AccountRow = {
 	institution: string | null;
 	initial_balance: number;
 	is_reserve: number;
+	reserve_excluded: number;
 	archived: number;
 };
 export type CardRow = {
@@ -24,6 +25,7 @@ export type CardRow = {
 	due_day: number;
 	credit_limit: number | null;
 	payment_account_id: number | null;
+	collateral_account_id: number | null;
 	archived: number;
 };
 export type CategoryRow = {

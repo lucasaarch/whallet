@@ -114,6 +114,27 @@ const migrations: string[] = [
 		value TEXT NOT NULL
 	);
 	`,
+	`
+	-- Parte do saldo que não conta como reserva (ex.: CDB que garante o limite do cartão).
+	ALTER TABLE accounts ADD COLUMN reserve_excluded INTEGER NOT NULL DEFAULT 0;
+	-- Investimento que garante limite do cartão (ex.: CDB Mais Limite): o saldo soma ao limite.
+	ALTER TABLE cards ADD COLUMN collateral_account_id INTEGER REFERENCES accounts (id);
+
+	CREATE TABLE goals (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+		target INTEGER NOT NULL CHECK (target > 0),
+		deadline TEXT,
+		source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('reserve', 'account', 'manual')),
+		account_id INTEGER REFERENCES accounts (id),
+		saved INTEGER NOT NULL DEFAULT 0,
+		notes TEXT,
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		CHECK ((source = 'account') = (account_id IS NOT NULL))
+	);
+
+	INSERT OR IGNORE INTO categories (name, kind, dre_group) VALUES ('Fatura de cartão (sem detalhe)', 'expense', 'expense');
+	`,
 ];
 
 const defaultCategories: [string, "income" | "expense", string][] = [
