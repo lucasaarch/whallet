@@ -11,6 +11,8 @@ para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio ba
 - Relatórios: resumo do mês, evolução por categoria, DRE (PF, PJ, consolidado), projeção de caixa, patrimônio
   líquido e plano de reserva de emergência.
 - IA (Grok, xAI): lê comprovantes (imagem ou texto) e lança; revisa a reserva do mês; responde perguntas livres.
+- Banco (Open Finance, via Pluggy), opcional: traz os lançamentos novos do banco, casando com o que já foi lançado
+  à mão.
 
 Node 24 roda o TypeScript direto (sem build). Banco SQLite (`node:sqlite`), um arquivo só.
 
@@ -34,6 +36,8 @@ node --env-file=.env src/index.ts
 | `UI_USERNAME`   | Usuário da UI web. Padrão `admin`.                                                                              |
 | `UI_PASSWORD`   | Senha da UI web. Sem ela o login fica desligado (a API e o MCP seguem pelo token).                              |
 | `WEB_DIR`       | Pasta do export estático da UI. Padrão `./web/out`; se não existir, sobe só a API.                              |
+
+As variáveis `PLUGGY_*` estão em [Banco](#banco-open-finance-via-pluggy).
 
 ## Conectar a IA (MCP)
 
@@ -77,8 +81,8 @@ boa no desktop.
   Trocar `API_TOKEN`, usuário ou senha derruba as sessões. O login aceita 10 tentativas erradas a cada 15 minutos
   por IP.
 - **Telas**: Início, Lançamentos, Cartões e faturas, Contas, Recorrências, Planejamento (reserva, sobra PF + PJ,
-  metas), Relatórios (resumo, DRE, tendências, projeção, patrimônio), Assistente (pergunta à IA e leitura de
-  comprovante) e Configurações.
+  metas), Banco (conexões, vínculos, pré-visualização e importação), Relatórios (resumo, DRE, tendências,
+  projeção, patrimônio), Assistente (pergunta à IA e leitura de comprovante) e Configurações.
 
 Desenvolver a UI com recarga automática (a API precisa estar no ar, com `UI_PASSWORD` definida):
 
@@ -107,7 +111,56 @@ há proxy, é tudo o mesmo servidor. A imagem Docker já faz o build da UI (est�
 |              | `month_leftover`, `upcoming_bills`                                                                       |
 | Metas        | `list_goals`, `upsert_goal`, `delete_goal`                                                               |
 | IA           | `read_receipt`, `ask_advisor`                                                                            |
+| Banco        | `bank_status`, `link_bank_account`, `sync_bank`                                                          |
 | Config       | `get_settings`, `update_settings`                                                                        |
+
+## Banco (Open Finance, via Pluggy)
+
+Opcional. O Whallet lê contas, cartões e lançamentos do banco pela API do [Pluggy](https://docs.pluggy.ai) e os
+traz para o livro. Só leitura: nada é enviado ao banco. A conexão com o banco (o "item") é criada no Pluggy; aqui
+entram as credenciais e os ids dos items. Sem as variáveis, a integração fica desligada e o resto funciona igual.
+
+| Variável               | Uso                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `PLUGGY_CLIENT_ID`     | Credencial da aplicação no Pluggy. Liga a integração junto com `PLUGGY_CLIENT_SECRET`. |
+| `PLUGGY_CLIENT_SECRET` | Segredo da aplicação. Nunca aparece em log nem em mensagem de erro.                    |
+| `PLUGGY_ITEM_IDS`      | Ids dos items (conexões com o banco), separados por vírgula.                           |
+| `PLUGGY_AUTO_SYNC`     | Só `true` liga a importação automática (na subida e a cada 6 h). Padrão: desligada.    |
+| `PLUGGY_BASE_URL`      | Padrão `https://api.pluggy.ai`. Os testes apontam para um Pluggy de mentira.           |
+
+Passo a passo (pela IA, pela API ou pela tela **Banco**):
+
+1. `bank_status`: as conexões e o estado de cada uma, as contas e cartões que o banco expõe, a sugestão de vínculo
+   (pelo CPF/CNPJ e pelo nome do banco) e o saldo do banco × o do Whallet.
+2. `link_bank_account`: liga uma conta do banco a uma conta do Whallet (ou um cartão a um cartão). Nessa hora o
+   Whallet tira a **linha de base**: guarda os ids de tudo que o banco já tem (últimos 365 dias) como conhecidos, sem
+   criar lançamento nenhum. O livro já está conciliado à mão; o histórico não é importado.
+3. `sync_bank`: traz o que apareceu no banco **depois** do vínculo. O padrão é `dry_run=true`, que faz tudo e desfaz
+   (a prévia é exatamente o que a importação gravaria); `dry_run=false` grava. Rodar de novo não duplica.
+
+Regras da importação:
+
+- **Linha de base**: quem decide se um lançamento entra é o id, não a data. Id da linha de base nunca entra, nunca é
+  atualizado e nunca aparece como sumido; id novo entra mesmo com data antiga (compra que o cartão só mostra dias
+  depois). A sincronização consulta os últimos 90 dias. `sync_from` é opcional (padrão: o dia do vínculo): informado,
+  a linha de base fica só com o que é anterior a ele, e o que o banco já tem dali em diante entra. Agendado/pendente
+  em conta fica fora da base e entra quando for efetivado. Desvincular apaga a base; vincular de novo tira outra (o
+  que surgiu no intervalo não entra). A prévia mostra, por conta, quantos ficaram na linha de base e a diferença de
+  saldo banco × Whallet.
+- **Casamento** (antes de criar qualquer coisa): lançamento manual de mesmo valor a até 3 dias (no cartão, na mesma
+  fatura) passa a seguir o banco; recorrência do mês com valor até 15% diferente e data a até 5 dias recebe o valor
+  e a data do banco. Com **dois candidatos**, não casa nem cria: vai para `needs_review`.
+- **Conta**: o sentido vem do tipo (débito/crédito). **Cartão**: uma linha por parcela, como o banco manda, na fatura
+  que o banco informa (ou pela regra do cartão); estorno entra como `Reembolso`; o pagamento da fatura entra pelo
+  lado da conta que pagou, com `pay_card_invoice`.
+- **Transferência entre contas vinculadas** (mesmo valor, até 1 dia de diferença) vira transferência do livro, sem
+  contar como gasto ou receita. PJ → PF fica em `needs_review` até receber a categoria (`Pró-labore` ou
+  `Distribuição de lucros`).
+- **`needs_review`** (o dono decide; nada é gravado para esses): dois candidatos no casamento, aplicação e resgate
+  de investimento, pagamento de fatura sem cartão certo, retirada PJ → PF sem categoria.
+- **Depois de importado**: o Whallet só muda o que o banco mudou (valor, data, fatura, confirmação de pendente); o
+  que o dono editou (descrição, categoria) fica. O que some do banco é listado em `vanished` e nada é apagado.
+- **Categoria** pela categoria do Pluggy e pela descrição; sem pista, `Outras despesas` / `Outras receitas`.
 
 ## Como as contas funcionam
 

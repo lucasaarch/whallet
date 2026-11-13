@@ -10,6 +10,12 @@ apagável (sem enum, namespace ou parameter properties) e imports com extensão 
 - `src/actions.ts` — **uma lista de ações** que vira as ferramentas MCP e a API REST (`src/server.ts`). Ação nova
   entra só aqui.
 - `src/ai.ts` — cliente do Grok (xAI, chat completions com JSON schema).
+- `src/pluggy.ts` — cliente do Pluggy (Open Finance, só leitura): autentica, renova a chave e pagina. Desligado
+  sem `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`. Nunca ponha o segredo nem a chave em log ou mensagem de erro.
+- `src/bank.ts` — vínculos (`bank_links`), linha de base (`bank_seen`: ids que o banco já tinha ao vincular e que
+  nunca entram) e a sincronização: primeiro a rede, depois uma transação só (o `dry_run` faz tudo e dá ROLLBACK).
+  Lançamento do banco tem `source = 'bank'` e `external_id`; `external_seen` guarda o que o banco disse da última
+  vez. Testes em `test/pluggy.test.ts` com o Pluggy de mentira de `test/fake-pluggy.ts` (nunca a API real).
 - `src/session.ts` — login fixo da UI (`UI_USERNAME`/`UI_PASSWORD`): cookie assinado, sem estado no servidor.
 - `web/` — UI (Next.js 16, App Router, `output: "export"`, Tailwind 4, só tema escuro). Projeto npm à parte; o
   build gera `web/out`, que o `src/server.ts` serve na raiz. Sem código de servidor no Next: tudo é componente de
