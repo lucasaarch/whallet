@@ -323,10 +323,8 @@ export default function CardsPage() {
 												aria-pressed={active}
 												onClick={() => setSelected(card.id)}
 												className={cx(
-													"glass block w-full rounded-2xl p-4 text-left transition",
-													active
-														? "border-accent/50 shadow-[0_0_0_1px_rgb(197_255_61/0.25)]"
-														: "hover:border-line-strong",
+													"surface block w-full rounded-xl p-4 text-left transition",
+													active ? "border-accent/70 bg-raise" : "hover:border-line-strong",
 													card.archived && "opacity-55",
 												)}
 											>

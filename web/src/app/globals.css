@@ -1,26 +1,31 @@
 @import "tailwindcss";
 
-/* Whallet: só tema escuro. */
+/* Whallet: só tema escuro. Preto puro, cinzas neutros e branco como cor primária. */
 @theme {
-	--color-bg: #05070a;
-	--color-panel: #0b0f14;
-	--color-raise: #11161d;
-	--color-line: rgb(255 255 255 / 0.08);
-	--color-line-strong: rgb(255 255 255 / 0.16);
-	--color-ink: #e9eef3;
-	--color-mute: #8d97a6;
-	--color-dim: #5d6675;
-	--color-accent: #c5ff3d;
-	--color-accent-ink: #0b1400;
-	--color-cyan: #43e3ff;
-	--color-neg: #ff4f7e;
-	--color-warn: #ffc857;
+	--color-bg: #000000;
+	--color-panel: #0a0a0a;
+	--color-raise: #111111;
+	--color-line: #242424;
+	--color-line-strong: #3d3d3d;
+	--color-ink: #ededed;
+	--color-mute: #a1a1a1;
+	--color-dim: #737373;
+	/* Primária: branco com texto preto. `cyan` ficou só como o segundo tom neutro (PJ, reserva, previsto). */
+	--color-accent: #ffffff;
+	--color-accent-ink: #000000;
+	--color-cyan: #8f8f8f;
+	/* Semânticas: só para dinheiro e estado. */
+	--color-pos: #45d483;
+	--color-neg: #ff4d4f;
+	--color-warn: #f5a623;
 	--font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 	--font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
 	--animate-rise: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-	--animate-pop: pop 0.18s ease-out;
+	--animate-pop: pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 	--animate-fade: fade 0.2s ease-out;
-	--animate-shimmer: shimmer 1.4s linear infinite;
+	--animate-enter: enter 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+	--animate-grow: grow 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+	--animate-shimmer: shimmer 1.6s linear infinite;
 
 	@keyframes rise {
 		from {
@@ -30,13 +35,24 @@
 	}
 	@keyframes pop {
 		from {
-			transform: scale(0.97);
+			transform: translateY(4px) scale(0.98);
 			opacity: 0;
 		}
 	}
 	@keyframes fade {
 		from {
 			opacity: 0;
+		}
+	}
+	@keyframes enter {
+		from {
+			transform: translateY(6px);
+			opacity: 0;
+		}
+	}
+	@keyframes grow {
+		from {
+			transform: scaleX(0);
 		}
 	}
 	@keyframes shimmer {
@@ -51,10 +67,16 @@
 		color-scheme: dark;
 		background: var(--color-bg);
 		-webkit-text-size-adjust: 100%;
-		scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+		scrollbar-color: var(--color-line-strong) transparent;
 	}
-	html:has(dialog[open]) {
-		overflow: hidden;
+	/*
+	 * Diálogo aberto trava a rolagem da página, só no desktop. No celular a página nunca rola (quem rola é a área
+	 * de conteúdo da casca, ver shell.tsx), e mexer no overflow da raiz com o teclado do iOS aberto desloca o viewport.
+	 */
+	@media (min-width: 64rem) {
+		html:has(dialog[open]) {
+			overflow: hidden;
+		}
 	}
 	body {
 		min-height: 100dvh;
@@ -64,26 +86,18 @@
 		-webkit-font-smoothing: antialiased;
 		-webkit-tap-highlight-color: transparent;
 		overflow-x: hidden;
-		background:
-			radial-gradient(60rem 32rem at 12% -12%, rgb(197 255 61 / 0.09), transparent 62%),
-			radial-gradient(48rem 30rem at 108% -4%, rgb(67 227 255 / 0.08), transparent 60%), var(--color-bg);
-		background-attachment: fixed;
+		background: var(--color-bg);
 	}
-	/* Ruído fino por cima do gradiente. */
-	body::before {
-		content: "";
-		position: fixed;
-		inset: 0;
-		z-index: -1;
-		pointer-events: none;
-		opacity: 0.05;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	h1,
+	h2,
+	h3 {
+		letter-spacing: -0.02em;
 	}
 	::selection {
-		background: rgb(197 255 61 / 0.3);
+		background: rgb(255 255 255 / 0.24);
 	}
 	:focus-visible {
-		outline: 2px solid var(--color-accent);
+		outline: 2px solid rgb(255 255 255 / 0.72);
 		outline-offset: 2px;
 	}
 	button,
@@ -114,12 +128,15 @@
 		color: inherit;
 	}
 	dialog::backdrop {
-		background: rgb(2 4 6 / 0.72);
-		backdrop-filter: blur(6px);
+		background: rgb(0 0 0 / 0.7);
+		backdrop-filter: blur(4px);
+	}
+	dialog[open]::backdrop {
+		animation: var(--animate-fade);
 	}
 	/* Seletores: no celular escurecem o que está atrás; no desktop são popovers sem véu. */
 	dialog.popup::backdrop {
-		background: rgb(2 4 6 / 0.55);
+		background: rgb(0 0 0 / 0.55);
 		backdrop-filter: none;
 	}
 	@media (min-width: 1024px) {
@@ -127,12 +144,23 @@
 			background: transparent;
 		}
 	}
+	/*
+	 * Recharts: o toque/clique dá foco a camadas internas do SVG (tabindex -1), que não são controles. Sem contorno:
+	 * o rótulo acessível fica no contêiner do gráfico.
+	 */
+	.recharts-wrapper,
+	.recharts-wrapper :focus,
+	.recharts-wrapper :focus-visible {
+		outline: none;
+	}
 	@media (prefers-reduced-motion: reduce) {
 		*,
 		*::before,
 		*::after {
 			/* biome-ignore lint/complexity/noImportantStyles: precisa vencer as animações dos utilitários */
 			animation-duration: 0.01ms !important;
+			/* biome-ignore lint/complexity/noImportantStyles: precisa vencer os atrasos da entrada em cascata */
+			animation-delay: 0s !important;
 			/* biome-ignore lint/complexity/noImportantStyles: precisa vencer as transições dos utilitários */
 			transition-duration: 0.01ms !important;
 		}
@@ -145,29 +173,35 @@
 	letter-spacing: -0.01em;
 }
 
-@utility glass {
-	background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.015));
+/* Superfície dos cartões: quase preta, borda fina, sem sombra. */
+@utility surface {
+	background: var(--color-panel);
 	border: 1px solid var(--color-line);
-	box-shadow:
-		inset 0 1px 0 rgb(255 255 255 / 0.05),
-		0 12px 32px -18px rgb(0 0 0 / 0.8);
-	backdrop-filter: blur(14px);
+	transition:
+		border-color 0.15s,
+		background-color 0.15s;
 }
 
-@utility glow {
-	box-shadow:
-		0 0 0 1px rgb(197 255 61 / 0.35),
-		0 8px 28px -8px rgb(197 255 61 / 0.45);
+/* Entrada leve (fade + poucos px), em cascata entre irmãos. */
+@utility enter {
+	animation: var(--animate-enter);
+	&:nth-child(2) {
+		animation-delay: 40ms;
+	}
+	&:nth-child(3) {
+		animation-delay: 80ms;
+	}
+	&:nth-child(4) {
+		animation-delay: 120ms;
+	}
+	&:nth-child(n + 5) {
+		animation-delay: 160ms;
+	}
 }
 
 @utility skeleton {
-	border-radius: 0.6rem;
-	background: linear-gradient(
-		90deg,
-		rgb(255 255 255 / 0.04) 25%,
-		rgb(255 255 255 / 0.1) 50%,
-		rgb(255 255 255 / 0.04) 75%
-	);
+	border-radius: 0.5rem;
+	background: linear-gradient(90deg, #0f0f0f 25%, #1c1c1c 50%, #0f0f0f 75%);
 	background-size: 200% 100%;
 	animation: var(--animate-shimmer);
 }
@@ -186,9 +220,9 @@
 	min-width: 0;
 	height: 2.75rem;
 	padding: 0 0.85rem;
-	border-radius: 0.75rem;
+	border-radius: 0.5rem;
 	border: 1px solid var(--color-line);
-	background: rgb(255 255 255 / 0.035);
+	background: var(--color-panel);
 	color: var(--color-ink);
 	/* Vale também para os campos que são botões (seletores). */
 	font-size: 16px;
@@ -197,7 +231,7 @@
 	}
 	transition:
 		border-color 0.15s,
-		background 0.15s;
+		box-shadow 0.15s;
 	&::placeholder {
 		color: var(--color-dim);
 	}
@@ -206,8 +240,8 @@
 	}
 	&:focus {
 		outline: none;
-		border-color: rgb(197 255 61 / 0.7);
-		background: rgb(197 255 61 / 0.04);
+		border-color: rgb(255 255 255 / 0.6);
+		box-shadow: 0 0 0 3px rgb(255 255 255 / 0.1);
 	}
 	&:disabled {
 		opacity: 0.5;

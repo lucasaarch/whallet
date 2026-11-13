@@ -1,4 +1,4 @@
-// Gera os PNGs do PWA em web/public a partir de public/logo.svg (neon) e public/icon.svg (marca simples).
+// Gera os PNGs do PWA em web/public a partir de public/logo.svg (traço) e public/icon.svg (marca simples).
 // O resvg não é dependência do projeto. Rode de web/ apontando para onde ele estiver instalado:
 //   RESVG=/caminho/node_modules/@resvg/resvg-js node scripts/icons.mjs
 import { readFileSync, writeFileSync } from "node:fs";
@@ -9,18 +9,16 @@ const pub = new URL("../public/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, pub), "utf8");
 const inner = (svg) => svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.lastIndexOf("</svg>"));
 
-const BG = "#05070a";
-const neon = inner(read("logo.svg")).replace(/<title>.*?<\/title>/, "");
+const BG = "#000000";
+const mark = inner(read("logo.svg")).replace(/<title>.*?<\/title>/, "");
 
-/** Ícone de app: fundo escuro em toda a área e a baleia neon ocupando `scale` do lado. */
+/** Ícone de app: fundo preto em toda a área e a baleia em traço branco ocupando `scale` do lado. */
 const appIcon = (scale) => {
 	const size = 64 / scale;
 	const offset = (size - 64) / 2;
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-offset} ${-offset} ${size} ${size}" fill="none" stroke-linecap="round" stroke-linejoin="round">
 <rect x="${-offset}" y="${-offset}" width="${size}" height="${size}" fill="${BG}"/>
-<circle cx="32" cy="34" r="${size * 0.46}" fill="url(#halo)"/>
-<defs><radialGradient id="halo"><stop offset="0" stop-color="#c5ff3d" stop-opacity="0.16"/><stop offset="1" stop-color="#c5ff3d" stop-opacity="0"/></radialGradient></defs>
-${neon}</svg>`;
+${mark}</svg>`;
 };
 
 const png = (name, svg, size) => {

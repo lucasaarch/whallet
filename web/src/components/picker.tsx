@@ -82,7 +82,7 @@ function Popup({
 					<div
 						ref={panel}
 						tabIndex={-1}
-						className="sheet-bottom flex max-h-[80dvh] w-full animate-rise flex-col rounded-t-3xl border border-b-0 border-line-strong bg-raise shadow-2xl outline-none lg:fixed lg:left-(--x) lg:top-(--y) lg:max-h-(--h) lg:w-(--w) lg:animate-pop lg:rounded-2xl lg:border-b lg:pb-0"
+						className="sheet-bottom flex max-h-[80dvh] w-full animate-rise flex-col rounded-t-2xl border border-b-0 border-line-strong bg-raise shadow-2xl outline-none lg:fixed lg:left-(--x) lg:top-(--y) lg:max-h-(--h) lg:w-(--w) lg:animate-pop lg:rounded-xl lg:border-b lg:pb-0"
 					>
 						<div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/15 lg:hidden" aria-hidden />
 						<p className="shrink-0 px-5 pb-1 pt-3 text-base font-semibold tracking-tight lg:hidden">{title}</p>
@@ -205,7 +205,7 @@ export function SelectField({
 									close();
 								}}
 								className={cx(
-									"flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-[15px] transition hover:bg-white/6 focus:bg-white/10 focus-visible:-outline-offset-2 lg:min-h-9 lg:text-sm",
+									"flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-[15px] transition hover:bg-white/6 focus:bg-white/10 focus-visible:-outline-offset-2 lg:min-h-9 lg:text-sm",
 									option.value === value && "font-medium text-accent",
 								)}
 							>
@@ -325,7 +325,7 @@ function Calendar({ value, onPick, onClear }: Picking) {
 										aria-current={date === now ? "date" : undefined}
 										onClick={() => onPick(date)}
 										className={cx(
-											"num h-10 w-full rounded-xl text-sm transition lg:h-9",
+											"num h-10 w-full rounded-lg text-sm transition lg:h-9",
 											date === value
 												? "bg-accent font-semibold text-accent-ink"
 												: date === now
@@ -401,7 +401,7 @@ function Months({ value, onPick, onClear }: Picking) {
 							aria-current={month === now ? "date" : undefined}
 							onClick={() => onPick(month)}
 							className={cx(
-								"h-11 rounded-xl text-sm capitalize transition lg:h-10",
+								"h-11 rounded-lg text-sm capitalize transition lg:h-10",
 								month === value
 									? "bg-accent font-semibold text-accent-ink"
 									: month === now

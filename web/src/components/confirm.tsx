@@ -37,9 +37,9 @@ export function ConfirmDialog({
 					<div
 						ref={panel}
 						tabIndex={-1}
-						className="w-full max-w-sm animate-pop rounded-3xl border border-line-strong bg-panel p-5 shadow-2xl outline-none"
+						className="w-full max-w-sm animate-pop rounded-2xl border border-line-strong bg-panel p-5 shadow-2xl outline-none"
 					>
-						<div className="mb-3 grid size-11 place-items-center rounded-2xl border border-neg/30 bg-neg/10 text-neg">
+						<div className="mb-3 grid size-11 place-items-center rounded-xl border border-neg/30 bg-neg/10 text-neg">
 							<TriangleAlert className="size-5" aria-hidden />
 						</div>
 						<h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">

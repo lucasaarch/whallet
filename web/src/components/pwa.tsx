@@ -32,7 +32,7 @@ export function OfflineBanner() {
 	return (
 		<p
 			role="status"
-			className="mb-4 flex items-center gap-2.5 rounded-2xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-warn"
+			className="mb-4 flex items-center gap-2.5 rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-warn"
 		>
 			<WifiOff className="size-4 shrink-0" aria-hidden />
 			Sem conexão. Os dados voltam quando a internet voltar; nada é lançado enquanto isso.

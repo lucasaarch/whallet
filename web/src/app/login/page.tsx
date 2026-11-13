@@ -41,17 +41,17 @@ export default function LoginPage() {
 	return (
 		<main className="grid min-h-dvh place-items-center px-4 py-10">
 			<title>Entrar · Whallet</title>
-			<div className="w-full max-w-sm animate-rise">
+			<div className="w-full max-w-sm animate-enter">
 				<div className="mb-8 flex flex-col items-center text-center">
 					<Mark className="size-32" />
-					<p className="-mt-1 text-3xl font-semibold tracking-tight">
+					<p className="-mt-1 text-3xl font-semibold tracking-[-0.04em] text-mute">
 						<span className="text-accent">wh</span>allet
 					</p>
 					<p className="mt-2 text-sm text-mute">Suas finanças PF + PJ num lugar só.</p>
 				</div>
-				<form onSubmit={submit} className="glass space-y-4 rounded-3xl p-5" noValidate>
+				<form onSubmit={submit} className="surface space-y-4 rounded-xl p-5" noValidate>
 					<h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-						<LockKeyhole className="size-4 text-accent" aria-hidden /> Entrar
+						<LockKeyhole className="size-4 text-mute" aria-hidden /> Entrar
 					</h1>
 					<TextField
 						label="Usuário"

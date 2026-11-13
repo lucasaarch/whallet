@@ -67,7 +67,7 @@ export function Sheet({
 						ref={panel}
 						tabIndex={-1}
 						className={cx(
-							"relative flex max-h-[92dvh] outline-none w-full animate-rise flex-col rounded-t-3xl border border-b-0 border-line-strong bg-panel shadow-2xl lg:max-h-[88dvh] lg:animate-pop lg:rounded-3xl lg:border-b",
+							"relative flex max-h-[92dvh] outline-none w-full animate-rise flex-col rounded-t-2xl border border-b-0 border-line-strong bg-panel shadow-2xl lg:max-h-[88dvh] lg:animate-pop lg:rounded-2xl lg:border-b",
 							wide ? "lg:max-w-2xl" : "lg:max-w-lg",
 						)}
 					>

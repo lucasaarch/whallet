@@ -116,7 +116,7 @@ function AccountBlock({
 	return (
 		<li className="space-y-3 px-4 py-4 lg:px-5">
 			<div className="flex items-start gap-3">
-				<span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-white/4 text-mute">
+				<span className="grid size-9 shrink-0 place-items-center rounded-lg border border-line bg-white/4 text-mute">
 					<Icon className="size-4" aria-hidden />
 				</span>
 				<div className="min-w-0 flex-1">
@@ -214,7 +214,7 @@ const TOTALS: [keyof BankSync["totals"], string][] = [
 
 const TITLE_TONE: Record<Tone, string> = {
 	mute: "text-ink",
-	accent: "text-accent",
+	accent: "text-ink",
 	neg: "text-neg",
 	warn: "text-warn",
 	cyan: "text-cyan",
@@ -530,7 +530,7 @@ function NotConfigured({ status }: { status: BankStatus }) {
 				<dl className="mx-auto max-w-xl space-y-2 pb-2 text-sm">
 					{ENVS.map(([name, text]) => (
 						<div key={name} className="flex flex-wrap items-baseline gap-x-3">
-							<dt className="num text-accent">{name}</dt>
+							<dt className="num text-ink">{name}</dt>
 							<dd className="min-w-0 text-mute">{text}</dd>
 						</div>
 					))}

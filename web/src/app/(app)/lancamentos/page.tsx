@@ -143,7 +143,7 @@ export default function TransactionsPage() {
 						mês —{" "}
 						<Link
 							href={`/previsao/?month=${month}`}
-							className="font-medium text-accent underline-offset-2 hover:underline"
+							className="font-medium text-ink underline decoration-line-strong underline-offset-2 transition-colors hover:decoration-ink"
 						>
 							veja em Previsão
 						</Link>
@@ -160,7 +160,7 @@ export default function TransactionsPage() {
 						<>
 							<div className="mb-4 grid grid-cols-3 gap-2 lg:gap-4">
 								{[
-									{ label: "Receitas", value: income, tone: "text-accent" },
+									{ label: "Receitas", value: income, tone: "text-pos" },
 									{ label: "Despesas", value: -expenses, tone: "text-neg" },
 									{
 										label: "Resultado",
@@ -168,7 +168,7 @@ export default function TransactionsPage() {
 										tone: income - expenses < 0 ? "text-neg" : "text-ink",
 									},
 								].map((total) => (
-									<div key={total.label} className="glass min-w-0 rounded-2xl px-3 py-2.5 lg:px-5 lg:py-4">
+									<div key={total.label} className="surface min-w-0 rounded-xl px-3 py-2.5 lg:px-5 lg:py-4">
 										<p className="text-[10px] font-medium uppercase tracking-[0.14em] text-mute lg:text-[11px]">
 											{total.label}
 										</p>
@@ -227,7 +227,7 @@ export default function TransactionsPage() {
 															{tx.status === "pending" && tx.card === null && (
 																<IconButton
 																	label={tx.type === "income" ? "Marcar como recebido" : "Marcar como pago"}
-																	className="mr-2 text-accent"
+																	className="mr-2 text-ink"
 																	onClick={() => markPaid(tx)}
 																>
 																	<Check className="size-4" aria-hidden />

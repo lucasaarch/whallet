@@ -10,7 +10,7 @@ import { brl, dayLabel, daysText, monthLabel, monthLong, monthShort, num } from 
 import { useApi, useStore } from "@/lib/store";
 import type { Goals, Overview, Projection, ReservePlan, Tx, Upcoming } from "@/lib/types";
 
-const more = "text-xs font-medium text-accent hover:underline";
+const more = "text-xs font-medium text-mute transition-colors hover:text-ink";
 
 type Bill = {
 	key: string;
@@ -86,11 +86,7 @@ export default function HomePage() {
 		<>
 			<PageHeader title="Início" subtitle={overview.data ? monthLong(overview.data.month.month) : "Seu panorama"} />
 			<div className="grid gap-4 lg:grid-cols-12">
-				<Card className="relative overflow-hidden lg:col-span-7">
-					<div
-						aria-hidden
-						className="pointer-events-none absolute -right-16 -top-24 size-64 rounded-full bg-accent/10 blur-3xl"
-					/>
+				<Card className="lg:col-span-7">
 					<Load state={overview} rows={3}>
 						{(o) => {
 							const active = o.accounts.filter((a) => !a.archived);
@@ -132,11 +128,11 @@ export default function HomePage() {
 							<div className="space-y-4">
 								<Stat label={monthLabel(o.month.month)} value={o.month.result} tone="auto" />
 								<div className="grid grid-cols-2 gap-3">
-									<div className="rounded-xl border border-line bg-white/3 p-3">
+									<div className="rounded-lg border border-line bg-white/3 p-3">
 										<p className="text-xs text-mute">Receitas</p>
-										<Money value={o.month.income} className="mt-0.5 block text-sm font-medium text-accent" />
+										<Money value={o.month.income} className="mt-0.5 block text-sm font-medium text-pos" />
 									</div>
-									<div className="rounded-xl border border-line bg-white/3 p-3">
+									<div className="rounded-lg border border-line bg-white/3 p-3">
 										<p className="text-xs text-mute">Despesas</p>
 										<Money value={o.month.expenses} className="mt-0.5 block text-sm font-medium text-neg" />
 									</div>
@@ -264,7 +260,7 @@ export default function HomePage() {
 											A pagar <Money value={o.upcoming.totals.to_pay} className="ml-1 font-medium text-neg" />
 										</span>
 										<span>
-											A receber <Money value={o.upcoming.totals.to_receive} className="ml-1 font-medium text-accent" />
+											A receber <Money value={o.upcoming.totals.to_receive} className="ml-1 font-medium text-pos" />
 										</span>
 									</div>
 									<Rows>

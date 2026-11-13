@@ -1,20 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
 	<title>Whallet</title>
-	<defs>
-		<filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-			<feGaussianBlur stdDeviation="2.2" result="blur" />
-			<feMerge>
-				<feMergeNode in="blur" />
-				<feMergeNode in="blur" />
-				<feMergeNode in="SourceGraphic" />
-			</feMerge>
-		</filter>
-	</defs>
-	<g filter="url(#glow)" transform="translate(32 32.5) scale(0.9) translate(-30 -31)">
-		<path d="M22 27H45C51.5 27 56 31.5 56 37.5V43C56 49 51.5 53 45.5 53H20C14 53 10 49 10 43V34C10 28 12 24 12 19C9 19 5 16 4 11C8 12 12 13 14 16C15 12 19 9 24 9C24 14 21 18 17 20C17 24 19 27 22 27Z" fill="#c5ff3d" fill-opacity="0.1" stroke="#c5ff3d" stroke-width="2.6" />
-		<path d="M11 35H40" stroke="#c5ff3d" stroke-width="2" stroke-opacity="0.55" />
-		<path d="M56 35.5H46.5A4.5 4.5 0 0 0 46.5 44.5H56" stroke="#c5ff3d" stroke-width="2.2" />
-		<circle cx="47" cy="40" r="1.7" fill="#c5ff3d" />
-		<path d="M41 21V16.5M41 16.5C41 12 37 10 34 12.5M41 16.5C41 12 45 10 48 12.5" stroke="#43e3ff" stroke-width="2.4" />
+	<g transform="translate(32 32.5) scale(0.9) translate(-30 -31)">
+		<path d="M22 27H45C51.5 27 56 31.5 56 37.5V43C56 49 51.5 53 45.5 53H20C14 53 10 49 10 43V34C10 28 12 24 12 19C9 19 5 16 4 11C8 12 12 13 14 16C15 12 19 9 24 9C24 14 21 18 17 20C17 24 19 27 22 27Z" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-width="2.6" />
+		<path d="M11 35H40" stroke="#ffffff" stroke-width="2" stroke-opacity="0.45" />
+		<path d="M56 35.5H46.5A4.5 4.5 0 0 0 46.5 44.5H56" stroke="#ffffff" stroke-width="2.2" />
+		<circle cx="47" cy="40" r="1.7" fill="#ffffff" />
+		<path d="M41 21V16.5M41 16.5C41 12 37 10 34 12.5M41 16.5C41 12 45 10 48 12.5" stroke="#ffffff" stroke-width="2.4" stroke-opacity="0.7" />
 	</g>
 </svg>

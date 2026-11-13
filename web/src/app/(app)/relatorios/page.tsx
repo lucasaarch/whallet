@@ -99,7 +99,7 @@ function Summary({ scope }: { scope: ScopeFilter }) {
 										value: c.total,
 										extra:
 											c.avg_previous_months > 0 ? (
-												<span className={cx("num text-[11px]", c.change_vs_avg > 0 ? "text-neg" : "text-accent")}>
+												<span className={cx("num text-[11px]", c.change_vs_avg > 0 ? "text-neg" : "text-pos")}>
 													{c.change_vs_avg > 0 ? "+" : ""}
 													{brl(c.change_vs_avg)} vs. média
 												</span>
@@ -597,10 +597,10 @@ export default function ReportsPage() {
 						aria-pressed={tab === t.value}
 						onClick={() => setTab(t.value)}
 						className={cx(
-							"h-9 shrink-0 rounded-xl border px-3.5 text-sm font-medium transition",
+							"h-9 shrink-0 rounded-lg border px-3.5 text-sm font-medium transition",
 							tab === t.value
-								? "border-accent/40 bg-accent/10 text-accent"
-								: "border-line bg-white/4 text-mute hover:text-ink",
+								? "border-accent bg-accent text-accent-ink"
+								: "border-line bg-panel text-mute hover:border-line-strong hover:text-ink",
 						)}
 					>
 						{t.label}

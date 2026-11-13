@@ -198,7 +198,7 @@ function ReserveCard() {
 							{r.gap > 0 && <p className="mt-2 text-xs text-mute">Faltam {brl(r.gap)}.</p>}
 						</div>
 						{r.history_warning && <Notice>{r.history_warning}</Notice>}
-						<div className="rounded-xl border border-line bg-white/3 p-4">
+						<div className="rounded-lg border border-line bg-white/3 p-4">
 							<div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 								<p className="text-sm font-medium">Dá para guardar em {monthLabel(r.month)}</p>
 								<Money value={r.available_to_save} className="text-lg font-semibold" />
@@ -272,7 +272,7 @@ function ReserveCard() {
 							{advice?.ai_error && <ErrorBox message={advice.ai_error} />}
 							{typeof advice?.ai === "string" && <Notice tone="info">{advice.ai}</Notice>}
 							{advice?.ai && typeof advice.ai === "object" && (
-								<div className="space-y-2 rounded-xl border border-accent/25 bg-accent/5 p-4 text-sm">
+								<div className="space-y-2 rounded-lg border border-line-strong bg-raise p-4 text-sm">
 									<p>
 										Aporte recomendado:{" "}
 										<span className="num font-semibold text-accent">{brl(advice.ai.recommended_contribution)}</span>
@@ -368,7 +368,7 @@ export default function PlanningPage() {
 					<Load state={goals} rows={4}>
 						{(g) => (
 							<div className="space-y-4">
-								<div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-line bg-white/3 p-4">
+								<div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-line bg-white/3 p-4">
 									<Stat
 										label="Folga do caixa por mês"
 										value={g.saving_capacity.monthly_capacity}
@@ -403,7 +403,7 @@ export default function PlanningPage() {
 												<button
 													type="button"
 													onClick={() => setForm({ goal })}
-													className="block w-full rounded-xl border border-line bg-white/3 p-4 text-left transition hover:border-line-strong hover:bg-white/5"
+													className="block w-full rounded-lg border border-line bg-white/3 p-4 text-left transition hover:border-line-strong hover:bg-white/5"
 												>
 													<span className="flex items-center justify-between gap-3">
 														<span className="truncate font-medium">{goal.name}</span>

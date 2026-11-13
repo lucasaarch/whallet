@@ -318,7 +318,7 @@ export default function RecurringPage() {
 											dim={!item.active}
 											icon={
 												item.type === "income" ? (
-													<ArrowDownLeft className="size-4 text-accent" aria-hidden />
+													<ArrowDownLeft className="size-4 text-pos" aria-hidden />
 												) : (
 													<ArrowUpRight className="size-4" aria-hidden />
 												)

@@ -17,11 +17,11 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
 	return (
-		<header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+		<header className="mb-5 flex animate-enter flex-wrap items-end justify-between gap-3">
 			{/* O React leva o <title> para o <head>; um por tela, sem disputar com o metadata do Next. */}
 			<title>{`${title} · Whallet`}</title>
 			<div className="min-w-0">
-				<h1 className="text-2xl font-semibold tracking-tight lg:text-[28px]">{title}</h1>
+				<h1 className="text-2xl font-semibold tracking-[-0.03em] lg:text-[28px]">{title}</h1>
 				{subtitle && <p className="mt-1 text-sm text-mute">{subtitle}</p>}
 			</div>
 			{children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -43,7 +43,7 @@ export function Card({
 	pad?: boolean;
 }) {
 	return (
-		<section className={cx("glass min-w-0 rounded-2xl", pad && "p-4 lg:p-5", className)}>
+		<section className={cx("surface enter min-w-0 rounded-xl", pad && "p-4 lg:p-5", className)}>
 			{(title || action) && (
 				<div
 					className={cx("mb-3 flex flex-wrap items-center justify-between gap-3", !pad && "px-4 pt-4 lg:px-5 lg:pt-5")}
@@ -72,14 +72,20 @@ export function Stat({
 }) {
 	const color =
 		tone === "pos" || (tone === "auto" && value > 0)
-			? "text-accent"
+			? "text-pos"
 			: tone === "neg" || (tone === "auto" && value < 0)
 				? "text-neg"
 				: "text-ink";
 	return (
 		<div className="min-w-0">
 			<p className="text-[11px] font-medium uppercase tracking-[0.14em] text-mute">{label}</p>
-			<p className={cx("num mt-1 truncate font-semibold", big ? "text-3xl lg:text-4xl" : "text-xl", color)}>
+			<p
+				className={cx(
+					"num mt-1 truncate font-semibold",
+					big ? "text-3xl tracking-[-0.03em] lg:text-4xl" : "text-xl tracking-[-0.02em]",
+					color,
+				)}
+			>
 				{brl(value)}
 			</p>
 			{hint && <p className="mt-1 text-xs text-mute">{hint}</p>}
@@ -87,9 +93,9 @@ export function Stat({
 	);
 }
 
-/** Valor em reais com sinal e cor: entrada em verde, saída em rosa. */
+/** Valor em reais com sinal e cor: entrada em verde, saída em vermelho. */
 export function Money({ value, signed, className }: { value: number; signed?: boolean; className?: string }) {
-	const tone = !signed ? "" : value > 0 ? "text-accent" : value < 0 ? "text-neg" : "";
+	const tone = !signed ? "" : value > 0 ? "text-pos" : value < 0 ? "text-neg" : "";
 	return (
 		<span className={cx("num whitespace-nowrap", tone, className)}>
 			{signed && value > 0 ? "+" : ""}
@@ -106,11 +112,12 @@ export function Badge({
 	tone?: "mute" | "accent" | "neg" | "warn" | "cyan";
 }) {
 	const tones = {
-		mute: "border-line bg-white/5 text-mute",
-		accent: "border-accent/30 bg-accent/10 text-accent",
+		// `accent` é o estado bom (pago, em dia, no ritmo): verde discreto. `cyan` é o neutro de mais contraste.
+		mute: "border-line text-mute",
+		accent: "border-pos/30 bg-pos/10 text-pos",
 		neg: "border-neg/30 bg-neg/10 text-neg",
 		warn: "border-warn/30 bg-warn/10 text-warn",
-		cyan: "border-cyan/30 bg-cyan/10 text-cyan",
+		cyan: "border-line-strong text-ink",
 	};
 	return (
 		<span
@@ -133,14 +140,14 @@ export function Progress({ value, tone = "accent" }: { value: number; tone?: "ac
 	const width = Math.max(0, Math.min(100, value));
 	return (
 		<div
-			className="h-1.5 w-full overflow-hidden rounded-full bg-white/8"
+			className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
 			role="progressbar"
 			aria-valuenow={Math.round(width)}
 			aria-valuemin={0}
 			aria-valuemax={100}
 		>
 			<div
-				className={cx("h-full rounded-full transition-[width] duration-500", colors[tone])}
+				className={cx("h-full rounded-full transition-[width] duration-500 ease-out", colors[tone])}
 				style={{ width: `${width}%` }}
 			/>
 		</div>
@@ -154,7 +161,7 @@ export function Notice({ children, tone = "warn" }: { children: ReactNode; tone?
 		info: "border-line bg-white/4 text-mute",
 	};
 	return (
-		<div className={cx("flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm", tones[tone])}>
+		<div className={cx("flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm", tones[tone])}>
 			{tone !== "info" && <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />}
 			<div className="min-w-0 break-words">{children}</div>
 		</div>
@@ -203,7 +210,7 @@ export function Empty({
 }) {
 	return (
 		<div className="flex flex-col items-center px-4 py-10 text-center">
-			<div className="mb-3 grid size-12 place-items-center rounded-2xl border border-line bg-white/4 text-mute">
+			<div className="mb-3 grid size-12 place-items-center rounded-xl border border-line bg-white/4 text-mute">
 				<Icon className="size-5" aria-hidden />
 			</div>
 			<p className="font-medium">{title}</p>
@@ -217,7 +224,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 	return (
 		<div
 			role="alert"
-			className="flex flex-wrap items-center gap-3 rounded-xl border border-neg/25 bg-neg/8 px-3 py-2.5"
+			className="flex flex-wrap items-center gap-3 rounded-lg border border-neg/25 bg-neg/8 px-3 py-2.5"
 		>
 			<AlertTriangle className="size-4 shrink-0 text-neg" aria-hidden />
 			<p className="min-w-0 flex-1 break-words text-sm text-neg">{message}</p>
@@ -265,18 +272,17 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 export function Button({ variant = "soft", size = "md", className, type = "button", ...rest }: ButtonProps) {
 	const variants = {
-		primary:
-			"bg-accent text-accent-ink font-semibold hover:brightness-110 shadow-[0_6px_24px_-8px_rgb(197_255_61/0.6)]",
-		soft: "border border-line bg-white/5 text-ink hover:border-line-strong hover:bg-white/8",
-		ghost: "text-mute hover:bg-white/6 hover:text-ink",
+		primary: "bg-accent text-accent-ink hover:bg-white/85",
+		soft: "border border-line bg-panel text-ink hover:border-line-strong hover:bg-raise",
+		ghost: "text-mute hover:bg-white/8 hover:text-ink",
 		danger: "border border-neg/30 bg-neg/10 text-neg hover:bg-neg/18",
-		destroy: "bg-neg font-semibold text-[#1c0009] hover:brightness-110",
+		destroy: "bg-neg font-semibold text-black hover:brightness-110",
 	};
 	return (
 		<button
 			type={type}
 			className={cx(
-				"inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-medium transition active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100",
+				"inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100",
 				size === "sm" ? "h-8 px-3 text-xs" : "h-11 px-4 text-sm",
 				variants[variant],
 				className,
@@ -298,7 +304,7 @@ export function IconButton({
 			aria-label={label}
 			title={label}
 			className={cx(
-				"grid size-10 shrink-0 place-items-center rounded-xl text-mute transition hover:bg-white/6 hover:text-ink active:scale-95 disabled:opacity-40",
+				"grid size-10 shrink-0 place-items-center rounded-lg text-mute transition hover:bg-white/8 hover:text-ink active:scale-95 disabled:opacity-40",
 				className,
 			)}
 			{...rest}
@@ -324,7 +330,7 @@ export function Segmented<T extends string>({
 			<legend className="sr-only">{label}</legend>
 			<div
 				className={cx(
-					"rounded-xl border border-line bg-white/4 p-1",
+					"rounded-lg border border-line bg-panel p-1",
 					full ? "flex w-full" : "inline-flex max-w-full overflow-x-auto",
 				)}
 			>
@@ -335,10 +341,10 @@ export function Segmented<T extends string>({
 						aria-pressed={value === option.value}
 						onClick={() => onChange(option.value)}
 						className={cx(
-							"h-8 rounded-lg px-3 text-xs font-medium transition",
+							"h-8 rounded-md px-3 text-xs font-medium transition",
 							// Largura cheia: fatias iguais. Senão, cada opção do tamanho do próprio texto.
 							full ? "min-w-0 flex-1 truncate" : "shrink-0 whitespace-nowrap",
-							value === option.value ? "bg-white/12 text-ink shadow-sm" : "text-mute hover:text-ink",
+							value === option.value ? "bg-white/12 text-ink" : "text-mute hover:text-ink",
 						)}
 					>
 						{option.label}
@@ -361,7 +367,7 @@ export function ScopeSwitch({ value, onChange }: { value: ScopeFilter; onChange:
 
 export function MonthNav({ month, onChange, max }: { month: string; onChange: (month: string) => void; max?: string }) {
 	return (
-		<div className="inline-flex items-center rounded-xl border border-line bg-white/4">
+		<div className="inline-flex items-center rounded-lg border border-line bg-panel">
 			<IconButton label="Mês anterior" onClick={() => onChange(addMonths(month, -1))}>
 				<ChevronLeft className="size-4" aria-hidden />
 			</IconButton>
@@ -508,7 +514,7 @@ export function Toggle({
 			aria-labelledby={`${id}-label`}
 			aria-describedby={hint ? `${id}-hint` : undefined}
 			onClick={() => onChange(!checked)}
-			className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-white/3 px-3 py-2.5 text-left transition hover:border-line-strong"
+			className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-white/3 px-3 py-2.5 text-left transition hover:border-line-strong"
 		>
 			<span className="min-w-0">
 				<span id={`${id}-label`} className="block text-sm">
@@ -550,7 +556,7 @@ export function Row({
 	const body = (
 		<>
 			{icon && (
-				<span className="grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-white/4 text-mute">
+				<span className="grid size-9 shrink-0 place-items-center rounded-lg border border-line bg-white/4 text-mute">
 					{icon}
 				</span>
 			)}

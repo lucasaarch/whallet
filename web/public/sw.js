@@ -1,7 +1,7 @@
 // Service worker do Whallet. Guarda só a casca do app (HTML, JS, CSS, ícones) para abrir rápido e sem rede.
 // Dados e sessão nunca passam por aqui: /api, /auth, /mcp, /webhooks e /health vão sempre direto à rede.
 const STATIC = "whallet-static-v1"; // /_next/static: nome com hash, nunca muda
-const PAGES = "whallet-pages-v1"; // HTML e o resto da casca: a rede manda, o cache é reserva
+const PAGES = "whallet-pages-v2"; // HTML e o resto da casca: a rede manda, o cache é reserva
 const OFFLINE = "/offline.html";
 const PRIVATE = /^\/(api|auth|mcp|webhooks|health)(\/|$)/;
 const MAX_STATIC = 150;

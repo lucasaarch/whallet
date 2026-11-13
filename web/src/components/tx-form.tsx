@@ -251,7 +251,7 @@ function NewTxForm({ preset, onDone }: { preset: TxPreset; onDone: () => void })
 					/>
 				)}
 			</div>
-			<details className="group rounded-xl border border-line">
+			<details className="group rounded-lg border border-line">
 				<summary className="list-none px-3 py-2.5 text-sm text-mute transition hover:text-ink">
 					Mais detalhes <span className="text-dim group-open:hidden">· PF/PJ, fixo, estabelecimento, notas</span>
 				</summary>
