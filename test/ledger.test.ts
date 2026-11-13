@@ -129,6 +129,31 @@ describe("fatura do cartão", () => {
 		const d = await call("dre", { from_month: "2026-11", to_month: "2026-11" });
 		assert.equal(d.total.net_result, 4960);
 	});
+
+	test("empréstimo e a devolução prevista se anulam, sem virar receita", async () => {
+		for (const kind of ["income", "expense"]) {
+			await call("create_category", { name: "Empréstimos", kind, dre_group: "other" });
+		}
+		const tx = (type: string, amount: number, date: string, status: string) =>
+			call("create_transaction", {
+				type,
+				amount,
+				date,
+				status,
+				account: "Nubank PF",
+				description: "Mãe",
+				category: "Empréstimos",
+			});
+		await tx("expense", 220, "2026-11-12", "paid");
+		await tx("income", 220, "2026-11-20", "pending");
+		const s = await call("monthly_summary", { month: "2026-11" });
+		assert.equal(s.income, 0);
+		assert.equal(s.expenses, 0);
+		assert.deepEqual(
+			s.expenses_by_category.map((c: { category: string; total: number }) => [c.category, c.total]),
+			[["Empréstimos", 0]],
+		);
+	});
 });
 
 describe("PF × PJ e DRE", () => {

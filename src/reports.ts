@@ -34,7 +34,9 @@ const isIn = (t: TxRow) => t.type === "income" || t.type === "transfer_in";
  * Entradas e saídas que contam como resultado no período, pela data (competência).
  * Fora: pagamento de fatura (a compra já contou) e transferências entre contas próprias.
  * Transferência PJ↔PF com categoria (pró-labore, lucros) conta em cada lado, mas não no consolidado.
- * Reembolso não é receita: entra como despesa negativa (abate o que foi gasto), com a categoria "Reembolso".
+ * Reembolso e devolução de empréstimo (receita nas categorias "Reembolso" ou "Empréstimos") não são receita:
+ * entram como despesa negativa, abatendo o que saiu. O empréstimo lançado como despesa "Empréstimos" e a
+ * devolução (paga ou prevista) se anulam.
  */
 export function flows(db: Db, fromDate: string, toDate: string, scope: ScopeFilter = "all"): TxRow[] {
 	return queryTx(
@@ -47,7 +49,8 @@ export function flows(db: Db, fromDate: string, toDate: string, scope: ScopeFilt
 	).map((t) => (isReimbursement(t) ? { ...t, type: "expense", amount: -t.amount } : t));
 }
 
-const isReimbursement = (t: TxRow) => t.type === "income" && t.category?.toLowerCase() === "reembolso";
+const NETTED = new Set(["reembolso", "empréstimos"]);
+const isReimbursement = (t: TxRow) => t.type === "income" && NETTED.has(t.category?.toLowerCase() ?? "");
 
 const monthFlows = (db: Db, month: string, scope: ScopeFilter) => flows(db, `${month}-01`, `${month}-31`, scope);
 
