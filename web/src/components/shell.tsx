@@ -2,6 +2,7 @@
 
 import {
 	ArrowLeftRight,
+	Building2,
 	ChartColumn,
 	CheckCircle2,
 	CreditCard,
@@ -36,6 +37,7 @@ const PRIMARY: NavItem[] = [
 ];
 const SECONDARY: NavItem[] = [
 	{ href: "/contas/", label: "Contas", icon: Landmark },
+	{ href: "/banco/", label: "Banco", icon: Building2 },
 	{ href: "/recorrencias/", label: "Recorrências", icon: Repeat },
 	{ href: "/relatorios/", label: "Relatórios", icon: ChartColumn },
 	{ href: "/assistente/", label: "Assistente", icon: Sparkles },

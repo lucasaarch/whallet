@@ -347,3 +347,89 @@ export type Receipt = {
 	confidence: number;
 	notes: string | null;
 };
+
+// ---------- Banco (Open Finance, via Pluggy) ----------
+
+export type BankLink = {
+	pluggy_account: string;
+	name: string;
+	type: "BANK" | "CREDIT";
+	account: string | null;
+	card: string | null;
+	sync_from: string;
+	last_synced_at: string | null;
+};
+
+/** Saldo no banco × no Whallet (no cartão: limite usado × faturas em aberto). */
+export type BankCheck = { bank: number; whallet: number; difference: number };
+
+export type BankItem = {
+	id: string;
+	bank: string | null;
+	status: string | null;
+	execution_status: string | null;
+	last_updated_at: string | null;
+	error: string | null;
+};
+
+export type BankAccount = {
+	pluggy_account: string;
+	item_id: string;
+	bank: string | null;
+	type: "BANK" | "CREDIT";
+	subtype: string | null;
+	name: string;
+	number: string | null;
+	balance: number | null;
+	credit_limit: number | null;
+	available_limit: number | null;
+	link: BankLink | null;
+	/** Nome da conta/cartão do Whallet que parece ser esta. */
+	suggestion: string | null;
+	check: BankCheck | null;
+	warnings: string[];
+};
+
+export type BankStatus = {
+	configured: boolean;
+	auto_sync: boolean;
+	message: string | null;
+	items: BankItem[];
+	accounts: BankAccount[];
+	links: BankLink[];
+};
+
+export type BankEntry = { date: string; description: string; amount: number };
+
+export type BankSyncAccount = {
+	pluggy_account: string;
+	name: string;
+	type: "BANK" | "CREDIT";
+	whallet: string;
+	from: string;
+	to: string | null;
+	create: (BankEntry & {
+		type: TxType;
+		category: string | null;
+		invoice_month: string | null;
+		installment: string | null;
+	})[];
+	link: (BankEntry & { id: number; by: "manual" | "recurring"; matched: BankEntry })[];
+	update: (BankEntry & { id: number; changes: string[] })[];
+	transfers: (BankEntry & { from: string; to: string })[];
+	card_payments: (BankEntry & { card: string; invoice_month: string })[];
+	needs_review: (BankEntry & { direction: "in" | "out"; reason: string; ids?: number[]; suggestions?: string[] })[];
+	skipped: (BankEntry & { reason: string })[];
+	vanished: (BankEntry & { id: number })[];
+	unchanged: number;
+	balance: BankCheck | null;
+};
+
+export type BankSync = {
+	dry_run: boolean;
+	totals: Record<
+		"create" | "link" | "update" | "transfers" | "card_payments" | "needs_review" | "skipped" | "vanished",
+		number
+	>;
+	accounts: BankSyncAccount[];
+};

@@ -43,6 +43,14 @@ export function dayLong(date: string) {
 /** "2026-11-13" → "13/11/2026" */
 export const dateBr = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
 
+const DATE_TIME = new Intl.DateTimeFormat("pt-BR", {
+	dateStyle: "short",
+	timeStyle: "short",
+	timeZone: "America/Sao_Paulo",
+});
+/** Instante ISO → "13/11/2026, 09:30", no fuso do dono. */
+export const dateTimeBr = (iso: string) => (Number.isNaN(Date.parse(iso)) ? iso : DATE_TIME.format(new Date(iso)));
+
 /** Hoje no fuso do dono (o mesmo padrão do back-end). */
 export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 export const currentMonth = () => today().slice(0, 7);
