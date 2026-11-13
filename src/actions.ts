@@ -28,6 +28,7 @@ import {
 	cashflowProjection,
 	dre,
 	goalsStatus,
+	monthForecast,
 	monthLeftover,
 	monthlySummary,
 	netWorth,
@@ -1017,6 +1018,13 @@ export const actions: Action[] = [
 		"Projeção de caixa: quanto vai entrar, sair e sobrar em conta nos próximos meses (recorrências, pendentes, faturas e média dos variáveis).",
 		{ months: z.number().int().min(1).max(36).default(6), scope: scopeFilter },
 		({ db }, i) => cashflowProjection(db, i.months, i.scope),
+		{ readOnly: true },
+	),
+	action(
+		"month_forecast",
+		"Previsão de um mês item a item (pela ótica do caixa): receitas e despesas em conta (pagas, pendentes e recorrências ainda não lançadas), faturas de cartão que vencem no mês com suas compras, parcelas e recorrências, estimativa de gastos variáveis, totais (realizado × a realizar) e saldo previsto no fim do mês. Mês passado mostra só o realizado. Vai até 36 meses à frente.",
+		{ month: month().optional().describe("Padrão: mês atual"), scope: scopeFilter },
+		({ db }, i) => monthForecast(db, i.month ?? currentMonth(), i.scope),
 		{ readOnly: true },
 	),
 	action(

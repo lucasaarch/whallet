@@ -8,6 +8,7 @@ import {
 	invoices,
 	pendingRecurring,
 	queryTx,
+	type RecurringRow,
 	type TxRow,
 } from "./ledger.ts";
 import {
@@ -21,6 +22,7 @@ import {
 	toCents,
 	today,
 	toReais,
+	UserError,
 } from "./util.ts";
 
 export type ScopeFilter = "pf" | "pj" | "all";
@@ -267,59 +269,183 @@ export function variableAverages(db: Db, month: string, scope: ScopeFilter) {
 	};
 }
 
-/** Projeção de caixa: saldo em conta mês a mês, com o que é conhecido + média do variável. */
-export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all") {
+type FcStatus = "paid" | "pending" | "forecast";
+type FcItem = {
+	id: number | null;
+	recurring_id: number | null;
+	type: "income" | "expense";
+	date: string;
+	description: string;
+	amount: number;
+	scope: string;
+	account: string | null;
+	card: string | null;
+	category: string | null;
+	status: FcStatus;
+	installment: string | null;
+};
+type FcInvoice = {
+	card_id: number;
+	card: string;
+	month: string;
+	due_date: string;
+	total: number;
+	paid: number;
+	remaining: number;
+	items: FcItem[];
+};
+type FcCtx = {
+	cm: string;
+	cards: CardRow[];
+	avg: ReturnType<typeof variableAverages>;
+	now: string;
+	names: Map<string, string>;
+};
+
+const nameKey = (table: string, id: number | null) => `${table}:${id}`;
+
+function forecastContext(db: Db, scope: ScopeFilter): FcCtx {
+	const names = new Map<string, string>();
+	for (const table of ["accounts", "cards", "categories"]) {
+		for (const x of db.prepare(`SELECT id, name FROM ${table}`).all() as { id: number; name: string }[]) {
+			names.set(nameKey(table, x.id), x.name);
+		}
+	}
 	const cm = currentMonth();
-	const balances = accountBalances(db).filter((a) => inScope(scope, a.scope));
-	let balance = balances.filter((a) => a.kind !== "investment").reduce((s, a) => s + a.balance, 0);
-	const invested = balances.filter((a) => a.kind === "investment").reduce((s, a) => s + a.balance, 0);
-	const cards = (db.prepare("SELECT * FROM cards WHERE archived = 0").all() as CardRow[]).filter((c) =>
-		inScope(scope, c.scope),
-	);
-	const avg = variableAverages(db, cm, scope);
-	const now = today();
-	const result = [];
-	for (let i = 0; i < months; i++) {
-		const m = addMonths(cm, i);
+	return {
+		cm,
+		cards: (db.prepare("SELECT * FROM cards WHERE archived = 0").all() as CardRow[]).filter((c) =>
+			inScope(scope, c.scope),
+		),
+		avg: variableAverages(db, cm, scope),
+		now: today(),
+		names,
+	};
+}
+
+const txItem = (t: TxRow): FcItem => ({
+	id: t.id,
+	recurring_id: t.recurring_id,
+	type: isIn(t) ? "income" : "expense",
+	date: t.date,
+	description: t.description,
+	amount: t.amount,
+	scope: t.scope,
+	account: t.account,
+	card: t.card,
+	category: t.category,
+	status: t.status,
+	installment: t.installment_total ? `${t.installment_number}/${t.installment_total}` : null,
+});
+
+const recurringItem = (x: RecurringRow, date: string, ctx: FcCtx): FcItem => ({
+	id: null,
+	recurring_id: x.id,
+	type: x.type,
+	date,
+	description: x.description,
+	amount: x.amount,
+	scope: x.scope,
+	account: ctx.names.get(nameKey("accounts", x.account_id)) ?? null,
+	card: ctx.names.get(nameKey("cards", x.card_id)) ?? null,
+	category: ctx.names.get(nameKey("categories", x.category_id)) ?? null,
+	status: "forecast",
+	installment: null,
+});
+
+/**
+ * Os itens do mês pela ótica do caixa: lançamentos em conta (pagos e pendentes), recorrências ainda não lançadas,
+ * faturas de cartão que vencem no mês (com as compras e recorrências de cartão delas) e a estimativa variável.
+ * No mês corrente entram também os pendentes e as faturas em aberto de meses anteriores (atrasados).
+ * É a fonte única da projeção de caixa e da previsão do mês. Valores em centavos.
+ */
+function monthDetail(db: Db, m: string, scope: ScopeFilter, ctx: FcCtx) {
+	const { cm, now } = ctx;
+	const future = m >= cm;
+	const account: FcItem[] = [];
+	const seen = new Set<number>();
+	const add = (t: TxRow) => {
+		if (t.account_id == null || t.type === "card_payment" || seen.has(t.id)) return;
+		seen.add(t.id);
+		account.push(txItem(t));
+	};
+	for (const t of monthFlows(db, m, scope)) add(t);
+	if (future) {
 		const pending = queryTx(
 			db,
 			"t.status = 'pending' AND t.account_id IS NOT NULL AND t.date BETWEEN ? AND ? AND (? = 'all' OR t.scope = ?)",
-			[i === 0 ? "0000-00-00" : `${m}-01`, `${m}-31`, scope, scope],
-		).filter((t) => scope !== "all" || t.type === "income" || t.type === "expense" || t.type === "card_payment");
-		const recurring = pendingRecurring(db, m).filter((x) => inScope(scope, x.scope));
-		let knownIn = 0;
-		let knownOut = 0;
-		for (const t of pending) {
-			if (t.type === "card_payment") continue; // já está no restante da fatura
-			if (isIn(t)) knownIn += t.amount;
-			else knownOut += t.amount;
+			[m === cm ? "0000-00-00" : `${m}-01`, `${m}-31`, scope, scope],
+		);
+		for (const t of pending) if (scope !== "all" || t.type === "income" || t.type === "expense") add(t);
+		for (const x of pendingRecurring(db, m)) {
+			if (inScope(scope, x.scope) && x.account_id) {
+				account.push(recurringItem(x, dateInMonth(m, x.day_of_month), ctx));
+			}
 		}
-		for (const x of recurring.filter((x) => x.account_id)) {
-			if (x.type === "income") knownIn += x.amount;
-			else knownOut += x.amount;
-		}
-		let cardsOut = 0;
-		for (const card of cards) {
-			const inv = invoices(db, {
-				card: card.id,
-				...(i === 0 ? { to: m } : { month: m }),
-			});
-			cardsOut += inv.reduce((s, x) => s + x.remaining, 0);
+	}
+	account.sort(
+		(a, b) => a.date.localeCompare(b.date) || (a.id ?? Number.MAX_SAFE_INTEGER) - (b.id ?? Number.MAX_SAFE_INTEGER),
+	);
+
+	const invs: FcInvoice[] = [];
+	for (const card of ctx.cards) {
+		const mine: FcInvoice[] = invoices(db, { card: card.id, ...(m === cm ? { to: m } : { month: m }) })
+			.filter((inv) => inv.month === m || inv.remaining > 0)
+			.map((inv) => ({
+				card_id: card.id,
+				card: card.name,
+				month: inv.month,
+				due_date: inv.due_date,
+				total: inv.total,
+				paid: inv.paid,
+				remaining: inv.remaining,
+				items: queryTx(
+					db,
+					"t.card_id = ? AND t.invoice_month = ? AND t.type IN ('expense', 'income')",
+					[card.id, inv.month],
+					"ORDER BY t.date, t.id",
+				).map(txItem),
+			}));
+		if (future) {
 			// Recorrências no cartão ainda não lançadas cuja fatura vence neste mês.
 			for (const back of [0, 1, 2]) {
 				const pm = addMonths(m, -back);
 				if (pm < cm) continue;
 				for (const x of pendingRecurring(db, pm).filter((x) => x.card_id === card.id)) {
-					if (invoiceMonth(dateInMonth(pm, x.day_of_month), card.closing_day, card.due_day) === m) {
-						cardsOut += x.type === "expense" ? x.amount : -x.amount;
+					const date = dateInMonth(pm, x.day_of_month);
+					if (invoiceMonth(date, card.closing_day, card.due_day) !== m) continue;
+					let inv = mine.find((i) => i.month === m);
+					if (!inv) {
+						inv = {
+							card_id: card.id,
+							card: card.name,
+							month: m,
+							due_date: dateInMonth(m, card.due_day),
+							total: 0,
+							paid: 0,
+							remaining: 0,
+							items: [],
+						};
+						mine.push(inv);
 					}
+					const signed = x.type === "expense" ? x.amount : -x.amount;
+					inv.total += signed;
+					inv.remaining += signed;
+					inv.items.push(recurringItem(x, date, ctx));
 				}
 			}
 		}
-		let estIn = avg.income;
-		let estOut = avg.expenses;
-		if (i === 0) {
-			// Mês corrente: só o que falta da média, proporcional aos dias restantes.
+		invs.push(...mine);
+	}
+
+	let estIn = 0;
+	let estOut = 0;
+	if (future) {
+		const { avg } = ctx;
+		estIn = avg.income;
+		estOut = avg.expenses;
+		if (m === cm) {
+			// Mês corrente: só o que ainda falta da média, proporcional aos dias restantes.
 			const left = (daysInMonth(m) - Number(now.slice(8, 10)) + 1) / daysInMonth(m);
 			const done = monthFlows(db, m, scope).filter(
 				(t) => !t.recurring_id && !t.installment_total && t.nature !== "fixed",
@@ -327,20 +453,46 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 			estIn = Math.max(0, Math.min(avg.income * left, avg.income - sum(done.filter(isIn))));
 			estOut = Math.max(0, Math.min(avg.expenses * left, avg.expenses - sum(done.filter((t) => !isIn(t)))));
 		}
-		const inflow = knownIn + estIn;
-		const outflow = knownOut + cardsOut + estOut;
+	}
+	return { account, invoices: invs, estIn, estOut };
+}
+
+type MonthDetail = ReturnType<typeof monthDetail>;
+
+const sumOf = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
+const accountSum = (d: MonthDetail, type: FcItem["type"], paid: boolean) =>
+	sumOf(d.account.filter((x) => x.type === type && (x.status === "paid") === paid));
+const cardsRemaining = (d: MonthDetail) => d.invoices.reduce((s, x) => s + x.remaining, 0);
+
+/** Projeção de caixa: saldo em conta mês a mês, com o que é conhecido + média do variável. */
+export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all") {
+	const ctx = forecastContext(db, scope);
+	const balances = accountBalances(db).filter((a) => inScope(scope, a.scope));
+	const startingBalance = balances.filter((a) => a.kind !== "investment").reduce((s, a) => s + a.balance, 0);
+	const invested = balances.filter((a) => a.kind === "investment").reduce((s, a) => s + a.balance, 0);
+	const avg = ctx.avg;
+	let balance = startingBalance;
+	const result = [];
+	for (let i = 0; i < months; i++) {
+		const m = addMonths(ctx.cm, i);
+		const d = monthDetail(db, m, scope, ctx);
+		const knownIn = accountSum(d, "income", false);
+		const knownOut = accountSum(d, "expense", false);
+		const cardsOut = cardsRemaining(d);
+		const inflow = knownIn + d.estIn;
+		const outflow = knownOut + cardsOut + d.estOut;
 		balance += inflow - outflow;
 		result.push({
 			month: m,
 			inflow: {
 				known: r(knownIn),
-				variable_estimate: r(estIn),
+				variable_estimate: r(d.estIn),
 				total: r(inflow),
 			},
 			outflow: {
 				known: r(knownOut),
 				card_invoices: r(cardsOut),
-				variable_estimate: r(estOut),
+				variable_estimate: r(d.estOut),
 				total: r(outflow),
 			},
 			net: r(inflow - outflow),
@@ -349,7 +501,7 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 	}
 	return {
 		scope,
-		starting_balance: r(balances.filter((a) => a.kind !== "investment").reduce((s, a) => s + a.balance, 0)),
+		starting_balance: r(startingBalance),
 		invested_in_accounts: r(invested),
 		months: result,
 		assumptions: [
@@ -359,6 +511,63 @@ export function cashflowProjection(db: Db, months = 6, scope: ScopeFilter = "all
 			"Saldo inicial = contas não arquivadas, sem as de investimento.",
 			historyWarning(avg.months),
 		].filter(Boolean),
+	};
+}
+
+const MAX_FORECAST_MONTHS = 36;
+
+/**
+ * Tudo o que entra e sai num mês, item a item, pela ótica do caixa. Mês passado: só o realizado. Mês corrente e
+ * futuros: soma o que falta (pendentes, recorrências não lançadas, faturas) e a estimativa variável; o
+ * `projected_balance` é o da projeção de caixa para o fim daquele mês.
+ */
+export function monthForecast(db: Db, month: string, scope: ScopeFilter = "all") {
+	const ctx = forecastContext(db, scope);
+	const last = addMonths(ctx.cm, MAX_FORECAST_MONTHS - 1);
+	if (month > last) throw new UserError(`A previsão vai até ${MAX_FORECAST_MONTHS} meses à frente (${last}).`);
+	const past = month < ctx.cm;
+	const d = monthDetail(db, month, scope, ctx);
+	let projected: number | null = null;
+	if (!past) {
+		projected = accountBalances(db)
+			.filter((a) => inScope(scope, a.scope) && a.kind !== "investment")
+			.reduce((s, a) => s + a.balance, 0);
+		for (let m = ctx.cm; m <= month; m = addMonths(m, 1)) {
+			const x = m === month ? d : monthDetail(db, m, scope, ctx);
+			projected +=
+				accountSum(x, "income", false) + x.estIn - accountSum(x, "expense", false) - cardsRemaining(x) - x.estOut;
+		}
+	}
+	const inRealized = accountSum(d, "income", true);
+	const inUpcoming = accountSum(d, "income", false);
+	const outRealized =
+		accountSum(d, "expense", true) + d.invoices.filter((i) => i.month === month).reduce((s, i) => s + i.paid, 0);
+	const outUpcoming = accountSum(d, "expense", false) + cardsRemaining(d);
+	const out = (x: FcItem) => ({ ...x, amount: r(x.amount) });
+	const inTotal = inRealized + inUpcoming + d.estIn;
+	const outTotal = outRealized + outUpcoming + d.estOut;
+	return {
+		month,
+		scope,
+		is_past: past,
+		income: d.account.filter((x) => x.type === "income").map(out),
+		expenses: d.account.filter((x) => x.type === "expense").map(out),
+		card_invoices: d.invoices.map((inv) => ({
+			...inv,
+			total: r(inv.total),
+			paid: r(inv.paid),
+			remaining: r(inv.remaining),
+			items: inv.items.map(out),
+		})),
+		variable_estimate: past
+			? null
+			: { income: r(d.estIn), expenses: r(d.estOut), months: ctx.avg.months, warning: historyWarning(ctx.avg.months) },
+		totals: {
+			inflow: { realized: r(inRealized), upcoming: r(inUpcoming), estimate: r(d.estIn), total: r(inTotal) },
+			outflow: { realized: r(outRealized), upcoming: r(outUpcoming), estimate: r(d.estOut), total: r(outTotal) },
+			net: r(inTotal - outTotal),
+			projected_balance: projected == null ? null : r(projected),
+		},
 	};
 }
 

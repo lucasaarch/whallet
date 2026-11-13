@@ -8,6 +8,8 @@ para consultar sem IA, e como uma UI web (pasta `web/`) servida pelo próprio ba
 - Receitas e despesas com categoria, fixo × variável, estabelecimento; transferências PJ → PF (pró-labore, lucros).
 - Custos fixos e receitas recorrentes (mensais ou anuais), lançados sozinhos todo mês como pendentes.
 - Patrimônio: investimentos, bens, participação, valores a receber e dívidas, com histórico de valor.
+- Previsão: tudo o que entra e sai em cada mês, item a item (lançamentos, recorrências ainda não lançadas, faturas
+  de cartão e estimativa de variáveis), até 36 meses à frente.
 - Relatórios: resumo do mês, evolução por categoria, DRE (PF, PJ, consolidado), projeção de caixa, patrimônio
   líquido e plano de reserva de emergência.
 - IA (Grok, xAI): lê comprovantes (imagem ou texto) e revisa a reserva do mês. Não há chat: a IA só entra nesses
@@ -117,7 +119,7 @@ há proxy, é tudo o mesmo servidor. A imagem Docker já faz o build da UI (est�
 | Recorrências | `list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`, `generate_recurring`       |
 | Patrimônio   | `list_assets`, `upsert_asset`, `get_asset_history`, `delete_asset`                                       |
 | Relatórios   | `monthly_summary`, `spending_trends`, `dre`, `cashflow_projection`, `net_worth`, `reserve_plan`,         |
-|              | `month_leftover`, `upcoming_bills`                                                                       |
+|              | `month_leftover`, `upcoming_bills`, `month_forecast`                                                     |
 | Metas        | `list_goals`, `upsert_goal`, `delete_goal`                                                               |
 | IA           | `read_receipt`                                                                                           |
 | Banco        | `bank_status`, `link_bank_account`, `sync_bank`                                                          |
