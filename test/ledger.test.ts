@@ -19,7 +19,7 @@ const call = async (name: string, input: Record<string, unknown> = {}): Promise<
 };
 
 beforeEach(async () => {
-	ctx = { db: openDb(":memory:"), ai: null };
+	ctx = { db: openDb(":memory:"), ai: null, pluggy: null };
 	await call("create_account", {
 		name: "Inter PJ",
 		scope: "pj",

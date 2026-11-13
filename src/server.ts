@@ -27,8 +27,12 @@ Valores entram e saem em reais; datas AAAA-MM-DD; meses AAAA-MM.
 - Custos fixos e receitas mensais: create_recurring. Os lançamentos do mês nascem pendentes; ao pagar, update_transaction status=paid.
 - Pagou a fatura: pay_card_invoice (não lance a fatura como despesa).
 - Comprovante: read_receipt (com save=true e account/card já lança).
+- Banco (Open Finance): bank_status mostra as contas e os vínculos; sync_bank primeiro com dry_run (padrão), mostre a prévia e só grave com dry_run=false quando o dono confirmar. O que vier em needs_review é decisão dele.
 - Relatórios: monthly_summary, spending_trends, dre, cashflow_projection, net_worth, reserve_plan, ask_advisor.
 Se não souber a conta, o cartão ou se é PF/PJ, pergunte ao dono antes de lançar.`;
+
+/** Ações que falam com serviços de fora (Grok, Pluggy). */
+const OPEN_WORLD = new Set(["read_receipt", "ask_advisor", "bank_status", "link_bank_account", "sync_bank"]);
 
 export async function runAction(ctx: Ctx, action: Action, input: unknown) {
 	return action.run(ctx, action.input.parse(input ?? {}));
@@ -54,7 +58,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
 				annotations: {
 					readOnlyHint: action.readOnly,
 					destructiveHint: action.destructive,
-					openWorldHint: action.name === "read_receipt" || action.name === "ask_advisor",
+					openWorldHint: OPEN_WORLD.has(action.name),
 				},
 			},
 			async (input: Record<string, unknown>) => {

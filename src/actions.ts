@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Ai, type Content, requireAi } from "./ai.ts";
+import { bankStatus, linkBankAccount, syncBank } from "./bank.ts";
 import type { Db } from "./db.ts";
 import {
 	accountBalances,
@@ -21,6 +22,7 @@ import {
 	type RecurringRow,
 	setSetting,
 } from "./ledger.ts";
+import type { Pluggy } from "./pluggy.ts";
 import {
 	cardLimit,
 	cashflowProjection,
@@ -36,7 +38,7 @@ import {
 } from "./reports.ts";
 import { addMonths, invoiceMonth, isDate, isMonth, monthsBetween, toCents, today, toReais, UserError } from "./util.ts";
 
-export type Ctx = { db: Db; ai: Ai | null };
+export type Ctx = { db: Db; ai: Ai | null; pluggy: Pluggy | null };
 
 export type Action = {
 	name: string;
@@ -1303,6 +1305,37 @@ export const actions: Action[] = [
 			return { model: grok.model, answer };
 		},
 		{ readOnly: true },
+	),
+
+	// ---------- Banco (Open Finance, via Pluggy) ----------
+	action(
+		"bank_status",
+		"Situação da ligação com o banco (Open Finance, via Pluggy): se está configurada, as conexões (items), as contas e cartões que o banco expõe, a qual conta/cartão do Whallet cada um está vinculado (ou a sugestão de vínculo), o último sync e a diferença entre o saldo do banco e o do Whallet.",
+		{},
+		({ db, pluggy }) => bankStatus(db, pluggy),
+		{ readOnly: true },
+	),
+	action(
+		"link_bank_account",
+		"Vincula uma conta do banco (id em bank_status) a uma conta do Whallet (account) ou, se for cartão de crédito, a um cartão (card). sync_from é a data a partir da qual os lançamentos do banco entram. account: null desvincula (o que já foi importado fica).",
+		{
+			pluggy_account: z.string().min(1).describe("Id da conta no Pluggy (bank_status)"),
+			account: ref("Conta do Whallet").nullable().optional(),
+			card: ref("Cartão do Whallet").nullable().optional(),
+			sync_from: date("Importar a partir de").optional(),
+		},
+		({ db, pluggy }, i) => linkBankAccount(db, pluggy, i),
+	),
+	action(
+		"sync_bank",
+		"Traz os lançamentos do banco para as contas vinculadas. Por padrão (dry_run=true) só mostra o que faria: create (novos), link (casou com lançamento manual ou recorrência), update, transfers (entre contas próprias), card_payments (pagamento de fatura), needs_review (o dono decide: aplicação/resgate, retirada PJ → PF sem categoria, fatura sem cartão), skipped, vanished (importados que sumiram do banco; nada é apagado) e o saldo do banco × Whallet. Mostre a prévia ao dono e só então rode com dry_run=false. Rodar de novo não duplica.",
+		{
+			dry_run: z.boolean().default(true).describe("true (padrão) só simula; false grava"),
+			from: date("De").optional().describe("Nunca antes do sync_from do vínculo"),
+			to: date("Até").optional(),
+			pluggy_account: z.string().min(1).optional().describe("Só esta conta do banco; padrão: todas as vinculadas"),
+		},
+		({ db, pluggy }, i) => syncBank(db, pluggy, i),
 	),
 
 	// ---------- Configurações ----------

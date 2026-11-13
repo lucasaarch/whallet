@@ -7,7 +7,7 @@ const { openDb } = await import("../src/db.ts");
 const { createApp } = await import("../src/server.ts");
 
 const TOKEN = "token-de-teste-1234567890";
-const app = createApp({ db: openDb(":memory:"), ai: null }, TOKEN);
+const app = createApp({ db: openDb(":memory:"), ai: null, pluggy: null }, TOKEN);
 const auth = { authorization: `Bearer ${TOKEN}` };
 
 const mcp = async (method: string, params: object = {}, id = 1) => {

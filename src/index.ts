@@ -3,8 +3,10 @@ import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createGrok } from "./ai.ts";
+import { linkedCount, syncBank } from "./bank.ts";
 import { openDb } from "./db.ts";
 import { currentMonth, generateRecurring } from "./ledger.ts";
+import { autoSyncEnabled, pluggyFromEnv } from "./pluggy.ts";
 import { createApp, createMcpServer } from "./server.ts";
 
 const db = openDb(process.env.DATABASE_PATH ?? "./data/whallet.db");
@@ -15,15 +17,25 @@ const ai = process.env.XAI_API_KEY
 			baseUrl: process.env.XAI_BASE_URL,
 		})
 	: null;
-const ctx = { db, ai };
+const pluggy = pluggyFromEnv();
+const ctx = { db, ai, pluggy };
 
-// Lançamentos do mês das recorrências: na subida e a cada 6 h (vira o mês sozinho).
-const tick = () => {
+// Na subida e a cada 6 h: lançamentos do mês das recorrências (vira o mês sozinho) e, com PLUGGY_AUTO_SYNC=true,
+// a importação do banco. As recorrências vêm antes: o banco casa com elas em vez de duplicar.
+const tick = async () => {
 	try {
 		const created = generateRecurring(db, currentMonth());
 		if (created.length) console.error(`[recurring] ${created.length} lançamento(s) criados para ${currentMonth()}`);
 	} catch (error) {
 		console.error("[recurring]", error);
+	}
+	if (!pluggy || !autoSyncEnabled() || !linkedCount(db)) return;
+	try {
+		// Só as contagens vão para o log: nada de descrição, valor ou nome.
+		const { totals } = await syncBank(db, pluggy, { dry_run: false });
+		console.error(`[bank] sincronizado: ${JSON.stringify(totals)}`);
+	} catch (error) {
+		console.error("[bank]", error instanceof Error ? error.message : "erro na sincronização");
 	}
 };
 tick();
@@ -51,7 +63,7 @@ if (process.argv.includes("--stdio")) {
 	});
 	serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () =>
 		console.error(
-			`whallet ouvindo em :${port} (MCP em /mcp, API em /api, UI ${hasWeb ? "em /" : "desligada"}, IA ${ai ? ai.model : "desligada"})`,
+			`whallet ouvindo em :${port} (MCP em /mcp, API em /api, UI ${hasWeb ? "em /" : "desligada"}, IA ${ai ? ai.model : "desligada"}, banco ${pluggy ? (autoSyncEnabled() ? "ligado, sync automático" : "ligado") : "desligado"})`,
 		),
 	);
 }

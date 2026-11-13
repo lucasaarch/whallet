@@ -23,7 +23,8 @@ writeFileSync(join(webDir, "lancamentos", "index.html"), "<h1>Lançamentos</h1>"
 writeFileSync(join(webDir, "_next", "static", "app.js"), "console.log('oi')");
 after(() => rmSync(webDir, { recursive: true, force: true }));
 
-const newApp = (options: object = { ...UI, webDir }) => createApp({ db: openDb(":memory:"), ai: null }, TOKEN, options);
+const newApp = (options: object = { ...UI, webDir }) =>
+	createApp({ db: openDb(":memory:"), ai: null, pluggy: null }, TOKEN, options);
 const app = newApp();
 const json = { "content-type": "application/json" };
 
