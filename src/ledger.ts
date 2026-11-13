@@ -54,6 +54,9 @@ export type TxRow = {
 	counterparty: string | null;
 	notes: string | null;
 	source: string;
+	/** Id do lançamento no banco (Open Finance) e o que o banco disse dele da última vez (JSON). */
+	external_id: string | null;
+	external_seen: string | null;
 	account: string | null;
 	card: string | null;
 	category: string | null;

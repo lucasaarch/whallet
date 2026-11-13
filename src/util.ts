@@ -6,10 +6,22 @@ export class UserError extends Error {}
 
 const TIME_ZONE = process.env.WHALLET_TZ ?? "America/Sao_Paulo";
 
+const LOCAL_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE });
+
 /** Data de hoje (YYYY-MM-DD) no fuso do dono. WHALLET_TODAY fixa a data (testes). */
 export function today(now = new Date()): string {
 	if (process.env.WHALLET_TODAY) return process.env.WHALLET_TODAY;
-	return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(now);
+	return LOCAL_DATE.format(now);
+}
+
+/**
+ * Instante ISO em UTC → data (YYYY-MM-DD) no fuso do dono; null se não for data.
+ * Meia-noite UTC exata é "só a data" (é assim que o banco manda vencimentos e lançamentos sem hora) e fica como veio.
+ */
+export function localDate(iso: string): string | null {
+	if (typeof iso !== "string" || Number.isNaN(Date.parse(iso))) return null;
+	if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(iso)) return iso.slice(0, 10);
+	return LOCAL_DATE.format(new Date(iso));
 }
 
 export const monthOf = (date: string): string => date.slice(0, 7);
